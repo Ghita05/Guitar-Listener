@@ -36,10 +36,21 @@ def load_audio(path):
 
 def compute_features(audio):
     """Spectrogram of shape (frames, 144), scaled to 0..1."""
-    cqt = np.abs(librosa.cqt(audio, sr=SR, hop_length=HOP, n_bins=N_BINS,
+    # tuning=None: librosa measures how far the guitar is from concert pitch and corrects it
+    cqt = np.abs(librosa.cqt(audio, sr=SR, hop_length=HOP, n_bins=N_BINS, tuning=None,
                              bins_per_octave=24, fmin=librosa.note_to_hz("C2")))
     db = librosa.amplitude_to_db(cqt, ref=np.max, top_db=80)   # -80..0
     return (db.T / 80 + 1).astype(np.float32)
+
+
+def remove_capo(features, capo):
+    """Shift the spectrogram down so a capo looks like the nut (2 bins per fret).
+
+    The predicted frets are then counted from the capo, as in normal tabs.
+    """
+    shifted = np.zeros_like(features)
+    shifted[:, : N_BINS - 2 * capo] = features[:, 2 * capo :]
+    return shifted
 
 
 def read_labels(jams_path, n_frames):

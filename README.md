@@ -66,10 +66,14 @@ The test guitarist is never used in training. Three scores:
 
 ## Limits
 
-- It assumes standard tuning and no capo.
+- It assumes standard tuning. With a capo, use `predict.py --capo 3`: frets are then counted from the capo.
 - GuitarSet is acoustic guitar only, so electric guitar is harder.
 - All six guitarists play the same 30 lead sheets. The test player is new, but the songs are not.
 - It finds when a note starts and stops, not when the same note is picked again.
+
+## Demo clips
+
+`demo_clips/` holds six short videos of me playing, listed in `clips.csv`. They are **never used for training**: they test the model on a new player, guitar and phone microphone. They have no tab labels yet, so for now they show results but don't score them.
 
 ## Credits
 

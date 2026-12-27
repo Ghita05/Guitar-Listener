@@ -12,3 +12,4 @@ __pycache__/
 .pytest_cache/
 .venv/
 guitar_clips/
+!demo_clips/*.mp4

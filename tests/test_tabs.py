@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from predict import frames_to_notes, notes_to_tab
-from tabs.data import N_BINS, SR, compute_features, read_labels, split_by_player
+from tabs.data import N_BINS, SR, compute_features, read_labels, remove_capo, split_by_player
 from tabs.metrics import count, summarise
 from tabs.models import TabNet, predict_clip
 
@@ -63,3 +63,12 @@ def test_tab_text():
     pred[2:10, 0], pred[2:10, 1] = 4, 11         # low E fret 3, A fret 10
     tab = notes_to_tab(frames_to_notes(pred))
     assert "E|3--|" in tab and "A|10-|" in tab
+
+
+def test_capo_and_tuning_are_corrected():
+    def peak(hz, capo=0):
+        tone = np.sin(2 * np.pi * hz * np.arange(SR) / SR).astype(np.float32)
+        return remove_capo(compute_features(tone), capo)[20].argmax()
+    semitone = 2 ** (1 / 12)
+    assert peak(220 * semitone**3, capo=3) == 42      # capo on fret 3
+    assert peak(220 * semitone**-0.2) == 42           # guitar tuned 20 cents flat
