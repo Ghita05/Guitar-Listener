@@ -1,0 +1,86 @@
+"""Step 3: train the CNN, with or without the Transformer."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch import nn
+
+from tabs.data import load_features, split_by_player
+from tabs.metrics import evaluate
+from tabs.models import TabNet, predict_clip
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--context", choices=["none", "transformer"], default="none")
+parser.add_argument("--features", default="features")
+parser.add_argument("--test-player", type=int, default=0)
+parser.add_argument("--epochs", type=int, default=40)
+parser.add_argument("--patience", type=int, default=6, help="stop after this many epochs without progress")
+parser.add_argument("--window", type=int, default=200, help="frames per example (200 = 4.6 s)")
+parser.add_argument("--batch", type=int, default=16)
+parser.add_argument("--lr", type=float, default=5e-4)
+parser.add_argument("--seed", type=int, default=42)
+parser.add_argument("--out", default="runs")
+args = parser.parse_args()
+
+torch.manual_seed(args.seed)
+rng = np.random.default_rng(args.seed)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+train, val, test = split_by_player(load_features(args.features), args.test_player)
+print(f"{device} | train {len(train)}  val {len(val)}  test {len(test)} clips")
+
+
+def epoch_batches():
+    """Cut every training clip into windows, from a new random start each epoch."""
+    windows = []
+    for clip in train:
+        first = rng.integers(0, max(1, min(args.window, len(clip["x"]) - args.window + 1)))
+        for a in range(first, len(clip["x"]) - args.window + 1, args.window):
+            windows.append((clip["x"][a : a + args.window], clip["y"][a : a + args.window]))
+    if not windows:
+        raise SystemExit("Clips are shorter than --window.")
+    order = rng.permutation(len(windows))
+    for i in range(0, len(order), args.batch):
+        xs, ys = zip(*(windows[j] for j in order[i : i + args.batch]))
+        yield (torch.from_numpy(np.stack(xs)).to(device),
+               torch.from_numpy(np.stack(ys)).to(device))
+
+
+model = TabNet(args.context).to(device)
+optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+loss_fn = nn.CrossEntropyLoss()
+name = "cnn" if args.context == "none" else "cnn_transformer"
+Path(args.out).mkdir(parents=True, exist_ok=True)
+checkpoint = Path(args.out) / f"{name}_p{args.test_player}.pt"
+best, waited, history = -1.0, 0, []
+
+for epoch in range(1, args.epochs + 1):
+    model.train()
+    losses = []
+    for x, y in epoch_batches():
+        # six questions per frame, one per string, averaged into one loss
+        loss = loss_fn(model(x).flatten(0, 2), y.flatten())
+        optimizer.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        optimizer.step()
+        losses.append(loss.item())
+    scores = evaluate(lambda c: predict_clip(model, c, args.window), val)
+    history.append({"epoch": epoch, "loss": float(np.mean(losses)), **scores})
+    print(f"epoch {epoch:3d}  loss {np.mean(losses):.3f}  val {scores}")
+    if scores["tab_f1"] > best:
+        best, waited = scores["tab_f1"], 0
+        torch.save({"context": args.context, "window": args.window,
+                    "weights": model.state_dict()}, checkpoint)
+    elif best > 0:      # early on, networks answer "silent" everywhere (score 0): don't stop there
+        waited += 1
+        if waited >= args.patience:
+            break
+
+# the test player is only used here, once, with the best validation model
+model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True)["weights"])
+scores = evaluate(lambda c: predict_clip(model, c, args.window), test)
+print("TEST", scores)
+result = {"model": name, "test_player": args.test_player, **scores, "history": history}
+(Path(args.out) / f"{name}_p{args.test_player}.json").write_text(json.dumps(result, indent=2))

@@ -1,0 +1,65 @@
+import json
+
+import numpy as np
+import pytest
+import torch
+
+from predict import frames_to_notes, notes_to_tab
+from tabs.data import N_BINS, SR, compute_features, read_labels, split_by_player
+from tabs.metrics import count, summarise
+from tabs.models import TabNet, predict_clip
+
+
+def test_labels_put_the_note_on_the_right_string(tmp_path):
+    f = tmp_path / "a.jams"
+    f.write_text(json.dumps({"annotations": [{
+        "namespace": "note_midi", "annotation_metadata": {"data_source": "1"},
+        "data": [{"time": 0.0, "duration": 0.1, "value": 48.02}]}]}))   # C = A string, fret 3
+    y = read_labels(f, 20)
+    assert y[0].tolist() == [0, 4, 0, 0, 0, 0]
+    assert y[10].sum() == 0
+
+
+def test_spectrogram_peak_is_at_the_played_pitch():
+    t = np.arange(SR) / SR
+    x = compute_features(np.sin(2 * np.pi * 220 * t).astype(np.float32))   # A3 = 21 semitones over C2
+    assert x.shape[1] == N_BINS and x[20].argmax() == 42
+
+
+def test_right_note_on_wrong_string():
+    true, pred = np.zeros((4, 6), int), np.zeros((4, 6), int)
+    true[:, 5] = 1                     # open high e
+    pred[:, 4] = 6                     # same pitch: B string, fret 5
+    s = summarise([count(pred, true)])
+    assert s == {"note_f1": 1.0, "tab_f1": 0.0, "string_jumps": 0.0}
+    pred[2:] = true[2:]                # now it hops strings once, in 3 transitions
+    assert summarise([count(pred, true)])["string_jumps"] == pytest.approx(1 / 3, abs=1e-4)
+
+
+def test_players_are_never_shared():
+    clips = [{"player": p} for p in range(6) for _ in range(2)]
+    sets = [{c["player"] for c in part} for part in split_by_player(clips, 5)]
+    assert sets == [{1, 2, 3, 4}, {0}, {5}]
+
+
+@pytest.mark.parametrize("context", ["none", "transformer"])
+@pytest.mark.parametrize("frames", [30, 200, 431])
+def test_every_frame_gets_a_prediction(context, frames):
+    model = TabNet(context)
+    x = np.random.rand(frames, N_BINS).astype(np.float32)
+    assert model(torch.from_numpy(x)[None]).shape == (1, frames, 6, 21)
+    assert predict_clip(model, x).shape == (frames, 6)
+
+
+def test_window_stitching_matches_one_big_pass():
+    model = TabNet("none").eval()
+    x = np.random.rand(431, N_BINS).astype(np.float32)
+    whole = model(torch.from_numpy(x)[None])[0].argmax(-1).numpy()
+    assert (predict_clip(model, x) == whole).all()
+
+
+def test_tab_text():
+    pred = np.zeros((20, 6), int)
+    pred[2:10, 0], pred[2:10, 1] = 4, 11         # low E fret 3, A fret 10
+    tab = notes_to_tab(frames_to_notes(pred))
+    assert "E|3--|" in tab and "A|10-|" in tab

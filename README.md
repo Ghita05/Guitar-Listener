@@ -1,0 +1,81 @@
+# Guitar Tab Listener
+
+Give it a recording of a guitar, and it writes the tab: which **string** and which **fret**, not only which note.
+
+> **Status: proof of concept in progress.** The code runs end to end on synthetic data. Results on real guitar will be added after training on GuitarSet.
+
+## The problem
+
+The same note exists in several places on a guitar. The open high E is also fret 5 on the B string and fret 9 on the G string. The pitch is identical, so the sound alone gives only small clues.
+
+A CNN that looks at a fraction of a second can find the right note and still keep changing its mind about the string. This project asks:
+
+> **Does letting the model see the notes before and after (a Transformer) make the tab more accurate and more stable?**
+
+## How it works
+
+```
+audio or video -> spectrogram -> CNN -> dense layer -> [Transformer] -> 6 answers per frame -> tab
+```
+
+Every 23 ms, the model answers one question per string: silent, open, or which fret (1 to 19)?
+
+| Model | What it sees |
+|---|---|
+| Logistic regression, random forest | one frame |
+| CNN + dense layer | about 0.16 s |
+| CNN + dense layer + Transformer | 4.6 s |
+
+The last two share the same CNN, so any difference comes from the Transformer.
+
+## Run it
+
+The easiest way is [`notebooks/train_on_colab.ipynb`](notebooks/train_on_colab.ipynb) with a free GPU. Locally (needs Python and ffmpeg):
+
+```bash
+pip install -r requirements.txt
+python -m pytest                              # check the code
+
+# put GuitarSet's annotation/ and audio_mono-mic/ in data/, then:
+python prepare.py
+python train_baseline.py
+python train.py --context none
+python train.py --context transformer
+python predict.py my_clip.mp4 --model runs/cnn_transformer_p0.pt
+```
+
+To try it without the 700 MB download:
+
+```bash
+python tests/make_fake_guitarset.py data/fake
+python prepare.py --audio data/fake/audio_mono-mic --annotations data/fake/annotation --out features_fake
+python train.py --features features_fake --batch 4
+```
+
+## How it is evaluated
+
+The test guitarist is never used in training. Three scores:
+
+- **note_f1**: is the note right, on any string?
+- **tab_f1**: are the string *and* fret right?
+- **string_jumps**: how often a ringing note hops to another string (lower is better)
+
+## Results
+
+*To be added: mean and spread over the six guitarists.*
+
+## Limits
+
+- It assumes standard tuning and no capo.
+- GuitarSet is acoustic guitar only, so electric guitar is harder.
+- All six guitarists play the same 30 lead sheets. The test player is new, but the songs are not.
+- It finds when a note starts and stops, not when the same note is picked again.
+
+## Credits
+
+- Data: [GuitarSet](https://zenodo.org/record/3371780) (Xi et al., ISMIR 2018), CC BY 4.0
+- One answer per string from a CNN on a CQT spectrogram: TabCNN (Wiggins & Kim, ISMIR 2019). This is a new, smaller implementation of that idea, not their code.
+
+## Extra
+
+`tools/find_guitar_clips.py` finds the guitar videos in a folder (it also needs `pip install transformers torchaudio`).
