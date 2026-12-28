@@ -85,6 +85,9 @@ Mean ± standard deviation over the six guitarists. Each one is tested by a mode
 | CNN | 0.798 ± 0.030 | 0.691 ± 0.050 | 0.019 ± 0.005 |
 | **CNN + Transformer** | **0.830 ± 0.025** | **0.739 ± 0.039** | **0.008 ± 0.003** |
 | CNN + Transformer, trained with augmentation | 0.833 ± 0.023 | 0.738 ± 0.045 | 0.008 ± 0.002 |
+| CNN + Transformer + plucks | 0.824 ± 0.024 | 0.729 ± 0.041 | 0.011 ± 0.002 |
+| CNN + Transformer + plucks + high frets | 0.823 ± 0.020 | 0.732 ± 0.037 | 0.012 ± 0.001 |
+| CNN + Transformer + plucks + augmentation | 0.823 ± 0.028 | 0.735 ± 0.048 | 0.009 ± 0.002 |
 
 The Transformer is better than the CNN alone for **all six guitarists** (tab_f1: +0.02 to +0.09). It also has about twice as many parameters, so part of the gain could come from its size. The scores for each guitarist are in `results/`.
 
@@ -106,6 +109,18 @@ Augmentation (random tone and noise during training) makes no real difference on
 python score_clips.py --model models/*.pt              # trained on clean sound
 python score_clips.py --model models/augmented/*.pt    # trained with augmentation (used by the app)
 ```
+
+### Which training is best?
+
+| Training | GuitarSet: right start, string and fret | My clips: right note | My clips: right string and fret |
+|---|---|---|---|
+| Clean sound | 0.550 | 0.503 | 0.326 |
+| **Augmentation (used by the app)** | 0.544 | **0.549** | **0.414** |
+| Plucks | 0.635 | 0.484 | 0.292 |
+| Plucks + high frets | 0.638 | 0.408 | 0.226 |
+| Plucks + augmentation | **0.644** | 0.453 | 0.332 |
+
+Learning when a string is plucked clearly helps on GuitarSet, but not on average on my phone clips. There it helps the strummed song and hurts the fingerpicked ones, where it hears extra plucks. With only three clips (165 notes), these differences are indications, not proof. The first column allows 0.05 s of error, the others 0.15 s, so they can't be compared with each other.
 
 ## Credits
 
