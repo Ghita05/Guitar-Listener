@@ -1,0 +1,7 @@
+{
+  "model": "logistic_regression",
+  "test_player": 0,
+  "note_f1": 0.6511,
+  "tab_f1": 0.5032,
+  "string_jumps": 0.0383
+}

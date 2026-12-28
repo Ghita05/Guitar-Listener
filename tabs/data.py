@@ -69,6 +69,21 @@ def read_labels(jams_path, n_frames):
     return labels
 
 
+def augment(x, rng):
+    """Make a clean studio spectrogram sound like another guitar and microphone.
+
+    1. random tone: raise or lower some pitch regions (up to about 20 dB)
+    2. random background noise that hides the quietest parts
+    The played notes don't change, so the labels stay the same.
+    """
+    bins = np.arange(N_BINS)
+    tone = np.interp(bins, np.linspace(0, N_BINS - 1, 6), rng.uniform(-0.12, 0.12, 6))
+    tilt = rng.uniform(-0.3, 0.3) * (bins / N_BINS - 0.5)
+    noise = rng.uniform(0, 0.3) + rng.normal(0, 0.02, x.shape)
+    y = np.maximum(x + tone + tilt, noise)
+    return np.clip(y / y.max(), 0, 1).astype(np.float32)
+
+
 def load_features(folder):
     """Load everything prepare.py saved. The first two characters are the player."""
     clips = []

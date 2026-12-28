@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tabs.data import load_features, split_by_player
+from tabs.data import augment, load_features, split_by_player
 from tabs.metrics import evaluate
 from tabs.models import TabNet, predict_clip
 
@@ -20,6 +20,7 @@ parser.add_argument("--patience", type=int, default=6, help="stop after this man
 parser.add_argument("--window", type=int, default=200, help="frames per example (200 = 4.6 s)")
 parser.add_argument("--batch", type=int, default=16)
 parser.add_argument("--lr", type=float, default=5e-4)
+parser.add_argument("--augment", action="store_true", help="vary the tone and noise of the training clips")
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--out", default="runs")
 args = parser.parse_args()
@@ -43,6 +44,8 @@ def epoch_batches():
     order = rng.permutation(len(windows))
     for i in range(0, len(order), args.batch):
         xs, ys = zip(*(windows[j] for j in order[i : i + args.batch]))
+        if args.augment:
+            xs = [augment(x, rng) for x in xs]
         yield (torch.from_numpy(np.stack(xs)).to(device),
                torch.from_numpy(np.stack(ys)).to(device))
 
@@ -51,6 +54,7 @@ model = TabNet(args.context).to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
 loss_fn = nn.CrossEntropyLoss()
 name = "cnn" if args.context == "none" else "cnn_transformer"
+name += "_aug" if args.augment else ""
 Path(args.out).mkdir(parents=True, exist_ok=True)
 checkpoint = Path(args.out) / f"{name}_p{args.test_player}.pt"
 best, waited, history = -1.0, 0, []

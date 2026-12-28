@@ -1,0 +1,7 @@
+{
+  "model": "random_forest",
+  "test_player": 4,
+  "note_f1": 0.5493,
+  "tab_f1": 0.4768,
+  "string_jumps": 0.0155
+}

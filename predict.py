@@ -37,17 +37,25 @@ def notes_to_tab(notes, together=0.07, per_line=20):
     return "\n".join(lines)
 
 
+def transcribe(path, model_files, capo=0):
+    """Audio or video file -> one fret class per frame and string."""
+    models = []
+    for file in model_files:
+        saved = torch.load(file, map_location="cpu", weights_only=True)
+        model = TabNet(saved["context"])
+        model.load_state_dict(saved["weights"])
+        models.append(model)
+    features = remove_capo(compute_features(load_audio(path)), capo)
+    return predict_clip(models, features, saved["window"])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file")
-    parser.add_argument("--model", required=True, help="a .pt file from runs/")
+    parser.add_argument("--model", required=True, nargs="+", help=".pt files from runs/; several are averaged")
     parser.add_argument("--capo", type=int, default=0, help="capo fret; the tab is written relative to it")
     args = parser.parse_args()
     if not 0 <= args.capo <= 12:
         parser.error("--capo must be between 0 and 12")
-    saved = torch.load(args.model, map_location="cpu", weights_only=True)
-    model = TabNet(saved["context"])
-    model.load_state_dict(saved["weights"])
-    features = remove_capo(compute_features(load_audio(args.file)), args.capo)
-    pred = predict_clip(model, features, saved["window"])
+    pred = transcribe(args.file, args.model, args.capo)
     print(notes_to_tab(frames_to_notes(pred)) or "No notes found.")

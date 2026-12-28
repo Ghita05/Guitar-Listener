@@ -3,3 +3,5 @@ librosa
 scikit-learn
 torch
 pytest
+opencv-python-headless
+pillow

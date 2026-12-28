@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from predict import frames_to_notes, notes_to_tab
-from tabs.data import N_BINS, SR, compute_features, read_labels, remove_capo, split_by_player
+from tabs.data import N_BINS, SR, augment, compute_features, read_labels, remove_capo, split_by_player
 from tabs.metrics import count, summarise
 from tabs.models import TabNet, predict_clip
 
@@ -72,3 +72,16 @@ def test_capo_and_tuning_are_corrected():
     semitone = 2 ** (1 / 12)
     assert peak(220 * semitone**3, capo=3) == 42      # capo on fret 3
     assert peak(220 * semitone**-0.2) == 42           # guitar tuned 20 cents flat
+
+
+def test_augment_keeps_shape_and_range():
+    x = np.random.rand(200, N_BINS).astype(np.float32)
+    y = augment(x, np.random.default_rng(0))
+    assert y.shape == x.shape and y.dtype == np.float32
+    assert 0 <= y.min() and y.max() <= 1 and not np.allclose(x, y)
+
+
+def test_models_can_vote():
+    model = TabNet("transformer")
+    x = np.random.rand(250, N_BINS).astype(np.float32)
+    assert (predict_clip([model, model], x) == predict_clip(model, x)).all()

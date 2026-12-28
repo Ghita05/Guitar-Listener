@@ -60,9 +60,14 @@ class TabNet(nn.Module):
 
 @torch.no_grad()
 def predict_clip(model, x, window=200):
-    """Predict a full clip, window by window. Returns (frames, 6)."""
-    model.eval()
-    device = next(model.parameters()).device
+    """Predict a full clip, window by window. Returns (frames, 6).
+
+    `model` can also be a list of models: their probabilities are averaged.
+    """
+    models = model if isinstance(model, list) else [model]
+    for m in models:
+        m.eval()
+    device = next(models[0].parameters()).device
     x = torch.as_tensor(x, device=device)
     half = window // 2
     out = torch.zeros(len(x), N_STRINGS, dtype=torch.long)
@@ -71,7 +76,7 @@ def predict_clip(model, x, window=200):
         a = max(0, start - half // 2)
         b = min(len(x), a + window)
         a = max(0, b - window)
-        pred = model(x[None, a:b])[0].argmax(-1).cpu()
+        pred = sum(m(x[None, a:b])[0].softmax(-1) for m in models).argmax(-1).cpu()
         end = min(len(x), start + half)
         out[start:end] = pred[start - a : end - a]
     return out.numpy()

@@ -2,7 +2,7 @@
 
 Give it a recording of a guitar, and it writes the tab: which **string** and which **fret**, not only which note.
 
-> **Status: proof of concept in progress.** The code runs end to end on synthetic data. Results on real guitar will be added after training on GuitarSet.
+> **Status: proof of concept.** Trained and tested on GuitarSet. Phone recordings are still harder for it; that is the current work.
 
 ## The problem
 
@@ -41,7 +41,8 @@ python prepare.py
 python train_baseline.py
 python train.py --context none
 python train.py --context transformer
-python predict.py my_clip.mp4 --model runs/cnn_transformer_p0.pt
+python predict.py my_clip.mp4 --model runs/cnn_transformer_p*.pt        # several models vote
+python make_demo.py my_clip.mp4 --model runs/cnn_transformer_p*.pt      # video with a scrolling tab
 ```
 
 To try it without the 700 MB download:
@@ -62,7 +63,16 @@ The test guitarist is never used in training. Three scores:
 
 ## Results
 
-*To be added: mean and spread over the six guitarists.*
+Mean ± standard deviation over the six guitarists. Each one is tested by a model that never heard them.
+
+| Model | note_f1 | tab_f1 | string_jumps |
+|---|---|---|---|
+| Random forest | 0.564 ± 0.056 | 0.464 ± 0.060 | 0.014 ± 0.004 |
+| Logistic regression | 0.698 ± 0.038 | 0.577 ± 0.039 | 0.047 ± 0.009 |
+| CNN | 0.798 ± 0.030 | 0.691 ± 0.050 | 0.019 ± 0.005 |
+| **CNN + Transformer** | **0.830 ± 0.025** | **0.739 ± 0.039** | **0.008 ± 0.003** |
+
+The Transformer is better than the CNN alone for **all six guitarists** (tab_f1: +0.02 to +0.09). It also has about twice as many parameters, so part of the gain could come from its size. The scores for each guitarist are in `results/`.
 
 ## Limits
 
