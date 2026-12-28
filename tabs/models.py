@@ -30,7 +30,7 @@ class TabNet(nn.Module):
     context="transformer": the same, then 2 Transformer layers. Sees the whole window.
     """
 
-    def __init__(self, context="none", size=128, dropout=0.2):
+    def __init__(self, context="none", size=128, dropout=0.2, plucks=False):
         super().__init__()
         self.context = context
         self.cnn = nn.Sequential(
@@ -50,18 +50,23 @@ class TabNet(nn.Module):
         else:
             raise ValueError(f"unknown context: {context}")
         self.head = nn.Linear(size, N_STRINGS * N_CLASSES)
+        # optional second question per string: is it plucked right now?
+        self.pluck_head = nn.Linear(size, N_STRINGS) if plucks else None
 
     def forward(self, x):
         h = self.cnn(x[:, None])                   # (batch, 64, frames, 18)
         h = h.permute(0, 2, 1, 3).flatten(2)       # (batch, frames, 64 * 18)
         h = self.sequence(self.dense(h))
-        return self.head(h).unflatten(-1, (N_STRINGS, N_CLASSES))
+        frets = self.head(h).unflatten(-1, (N_STRINGS, N_CLASSES))
+        return frets if self.pluck_head is None else (frets, self.pluck_head(h))
 
 
 @torch.no_grad()
-def predict_clip(model, x, window=200):
-    """Predict a full clip, window by window. Returns (frames, 6).
+def predict_all(model, x, window=200):
+    """Predict a full clip, window by window.
 
+    Returns the fret classes (frames, 6) and the pluck probabilities (frames, 6),
+    or None instead of the plucks if the model didn't learn them.
     `model` can also be a list of models: their probabilities are averaged.
     """
     models = model if isinstance(model, list) else [model]
@@ -70,13 +75,24 @@ def predict_clip(model, x, window=200):
     device = next(models[0].parameters()).device
     x = torch.as_tensor(x, device=device)
     half = window // 2
-    out = torch.zeros(len(x), N_STRINGS, dtype=torch.long)
+    frets = torch.zeros(len(x), N_STRINGS, dtype=torch.long)
+    plucks = torch.zeros(len(x), N_STRINGS)
+    has_plucks = all(m.pluck_head is not None for m in models)
     # windows overlap by half; we keep the middle, where context exists on both sides
     for start in range(0, len(x), half):
         a = max(0, start - half // 2)
         b = min(len(x), a + window)
         a = max(0, b - window)
-        pred = sum(m(x[None, a:b])[0].softmax(-1) for m in models).argmax(-1).cpu()
         end = min(len(x), start + half)
-        out[start:end] = pred[start - a : end - a]
-    return out.numpy()
+        keep = slice(start - a, end - a)
+        outputs = [m(x[None, a:b]) for m in models]
+        scores = [o[0] if isinstance(o, tuple) else o for o in outputs]
+        frets[start:end] = sum(s[0].softmax(-1) for s in scores).argmax(-1).cpu()[keep]
+        if has_plucks:
+            plucks[start:end] = (sum(o[1][0].sigmoid() for o in outputs) / len(models)).cpu()[keep]
+    return frets.numpy(), plucks.numpy() if has_plucks else None
+
+
+def predict_clip(model, x, window=200):
+    """Only the fret classes (frames, 6)."""
+    return predict_all(model, x, window)[0]

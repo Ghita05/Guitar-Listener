@@ -22,6 +22,7 @@ parser.add_argument("--batch", type=int, default=16)
 parser.add_argument("--lr", type=float, default=5e-4)
 parser.add_argument("--augment", action="store_true", help="vary the tone and noise of the training clips")
 parser.add_argument("--move", action="store_true", help="also move training clips up the neck, to learn high frets")
+parser.add_argument("--plucks", action="store_true", help="also learn when each string is plucked")
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--out", default="runs")
 args = parser.parse_args()
@@ -39,25 +40,29 @@ def epoch_batches():
     for clip in train:
         first = rng.integers(0, max(1, min(args.window, len(clip["x"]) - args.window + 1)))
         for a in range(first, len(clip["x"]) - args.window + 1, args.window):
-            windows.append((clip["x"][a : a + args.window], clip["y"][a : a + args.window]))
+            b = a + args.window
+            windows.append((clip["x"][a:b], clip["y"][a:b], clip["plucks"][a:b]))
     if not windows:
         raise SystemExit("Clips are shorter than --window.")
     order = rng.permutation(len(windows))
     for i in range(0, len(order), args.batch):
-        xs, ys = zip(*(windows[j] for j in order[i : i + args.batch]))
+        xs, ys, ps = zip(*(windows[j] for j in order[i : i + args.batch]))
         if args.move:           # half of the windows are moved up the neck
             xs, ys = zip(*(move_up_the_neck(x, y, rng) if rng.random() < 0.5 else (x, y) for x, y in zip(xs, ys)))
         if args.augment:
             xs = [augment(x, rng) for x in xs]
         yield (torch.from_numpy(np.stack(xs)).to(device),
-               torch.from_numpy(np.stack(ys)).to(device))
+               torch.from_numpy(np.stack(ys)).to(device),
+               torch.from_numpy(np.stack(ps)).to(device))
 
 
-model = TabNet(args.context).to(device)
+model = TabNet(args.context, plucks=args.plucks).to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
 loss_fn = nn.CrossEntropyLoss()
+# plucks are rare (a few % of the frames), so each one counts five times
+pluck_loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(5.0, device=device))
 name = "cnn" if args.context == "none" else "cnn_transformer"
-name += ("_aug" if args.augment else "") + ("_move" if args.move else "")
+name += ("_aug" if args.augment else "") + ("_move" if args.move else "") + ("_plucks" if args.plucks else "")
 Path(args.out).mkdir(parents=True, exist_ok=True)
 checkpoint = Path(args.out) / f"{name}_p{args.test_player}.pt"
 best, waited, history = -1.0, 0, []
@@ -65,9 +70,14 @@ best, waited, history = -1.0, 0, []
 for epoch in range(1, args.epochs + 1):
     model.train()
     losses = []
-    for x, y in epoch_batches():
+    for x, y, p in epoch_batches():
         # six questions per frame, one per string, averaged into one loss
-        loss = loss_fn(model(x).flatten(0, 2), y.flatten())
+        frets = model(x)
+        if args.plucks:
+            frets, plucks = frets
+        loss = loss_fn(frets.flatten(0, 2), y.flatten())
+        if args.plucks:
+            loss = loss + pluck_loss_fn(plucks, p)
         optimizer.zero_grad()
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -78,7 +88,7 @@ for epoch in range(1, args.epochs + 1):
     print(f"epoch {epoch:3d}  loss {np.mean(losses):.3f}  val {scores}")
     if scores["tab_f1"] > best:
         best, waited = scores["tab_f1"], 0
-        torch.save({"context": args.context, "window": args.window,
+        torch.save({"context": args.context, "window": args.window, "plucks": args.plucks,
                     "weights": model.state_dict()}, checkpoint)
     elif best > 0:      # early on, networks answer "silent" everywhere (score 0): don't stop there
         waited += 1

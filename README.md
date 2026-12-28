@@ -96,7 +96,7 @@ Augmentation (random tone and noise during training) makes no real difference on
 - GuitarSet is acoustic guitar only, so electric guitar is harder.
 - All six guitarists play the same 30 lead sheets. The test player is new, but the songs are not.
 - The network decides again every 23 ms, so a long note can come out in pieces. `hold_notes` joins the pieces and measures in the sound how long the note rings. It doesn't change which notes the network heard.
-- When the same note is picked again softly, it can be missed.
+- Without `--plucks`, the network never learns when a string is plucked again, so a chord strummed again while it rings looks like one long chord. `notebooks/train_plucks.ipynb` trains it to answer that too.
 
 ## Demo clips
 

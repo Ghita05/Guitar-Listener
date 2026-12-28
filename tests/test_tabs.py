@@ -15,7 +15,8 @@ def test_labels_put_the_note_on_the_right_string(tmp_path):
     f.write_text(json.dumps({"annotations": [{
         "namespace": "note_midi", "annotation_metadata": {"data_source": "1"},
         "data": [{"time": 0.0, "duration": 0.1, "value": 48.02}]}]}))   # C = A string, fret 3
-    y = read_labels(f, 20)
+    y, plucks = read_labels(f, 20)
+    assert plucks[:, 1].tolist() == [1, 1] + [0] * 18 and plucks.sum() == 2
     assert y[0].tolist() == [0, 4, 0, 0, 0, 0]
     assert y[10].sum() == 0
 
@@ -97,3 +98,21 @@ def test_moving_up_the_neck_moves_sound_and_labels_together():
         assert x2[0].argmax() - 56 == 2 * (y2[0, 2] - 3) and y2[:, [0, 1, 3, 4, 5]].sum() == 0
     y[:, 5] = 20                                      # already at the last fret: nothing may move
     assert (move_up_the_neck(x, y, np.random.default_rng(1))[1] == y).all()
+
+
+def test_a_ringing_string_can_be_plucked_again():
+    from predict import split_at_plucks
+    from tabs.data import FRAME_SEC as F
+    plucks = np.zeros((60, 6))
+    plucks[[10, 11, 30, 31], 2] = 0.9, 0.8, 0.9, 0.7
+    notes, sure = split_at_plucks([(10 * F, 50 * F, 2, 3), (10 * F, 50 * F, 4, 0)], plucks)
+    assert [(round(a / F), round(b / F), s) for a, b, s, _ in notes] == [(10, 30, 2), (10, 50, 4), (30, 50, 2)]
+    assert len(sure) == 2
+
+
+def test_model_with_plucks_answers_both_questions():
+    from tabs.models import predict_all
+    x = np.random.rand(250, N_BINS).astype(np.float32)
+    frets, plucks = predict_all(TabNet("transformer", plucks=True), x)
+    assert frets.shape == plucks.shape == (250, 6) and 0 <= plucks.min() <= plucks.max() <= 1
+    assert predict_all(TabNet("transformer"), x)[1] is None

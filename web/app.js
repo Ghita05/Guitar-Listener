@@ -107,13 +107,22 @@ function resync() {
   if (next < 0) next = notes.length;
 }
 
+// A strum isn't one moment: the hand brushes the strings one after another, in about 60 ms.
+// Slow strums go down (low E first); quick ones after another strum come back up.
+function brush(note) {
+  const chord = notes.filter((n) => Math.abs(n.start - note.start) < 0.05);
+  if (chord.length < 4) return 0;
+  const back = notes.filter((n) => n.start < note.start - 0.05 && n.start > note.start - 0.4).length >= 4;
+  return (back ? 5 - note.string : note.string) * 0.012;
+}
+
 // The video is the clock. Every 25 ms we hand the synthesiser the notes that are due very soon.
 setInterval(() => {
   if (video.paused || video.seeking || voice() === "original" || !guitar.audio) return;
   const speed = video.playbackRate, now = video.currentTime;
   while (next < notes.length && notes[next].start < now + 0.12 * speed) {
     const n = notes[next++];
-    const when = guitar.audio.currentTime + Math.max(0, (n.start - now) / speed);
+    const when = guitar.audio.currentTime + Math.max(0, (n.start - now) / speed) + brush(n);
     guitar.pluck(n.string, OPEN_STRINGS[n.string] + capo + n.fret, when, (n.end - n.start) / speed);
   }
 }, 25);

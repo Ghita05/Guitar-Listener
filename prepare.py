@@ -25,7 +25,7 @@ for jams in jams_files:
         print("no audio for", jams.stem)
         continue
     x = compute_features(load_audio(match[0]))
-    y = read_labels(jams, len(x))
-    np.savez_compressed(Path(args.out) / f"{jams.stem}.npz", x=x, y=y)
+    y, plucks = read_labels(jams, len(x))
+    np.savez_compressed(Path(args.out) / f"{jams.stem}.npz", x=x, y=y, plucks=plucks)
     saved += 1
 print(f"Saved {saved} clips to {args.out}/")

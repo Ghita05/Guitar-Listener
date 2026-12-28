@@ -5,7 +5,7 @@ import torch
 
 from match_tab import hold_notes
 from tabs.data import FRAME_SEC, compute_features, load_audio, remove_capo
-from tabs.models import TabNet, predict_clip
+from tabs.models import TabNet, predict_all
 
 
 def frames_to_notes(pred, min_frames=3):
@@ -42,20 +42,40 @@ def load_models(files):
     models = []
     for file in files:
         saved = torch.load(file, map_location="cpu", weights_only=True)
-        model = TabNet(saved["context"])
+        model = TabNet(saved["context"], plucks=saved.get("plucks", False))
         model.load_state_dict(saved["weights"])
         models.append(model)
     return models
 
 
-def transcribe(path, models, capo=0):
-    """Audio or video file -> one fret class per frame and string."""
-    return predict_clip(models, remove_capo(compute_features(load_audio(path)), capo))
+def split_at_plucks(notes, plucks, threshold=0.5):
+    """A string that is plucked again while it rings becomes a new note.
+
+    Returns (notes, sure): `sure` holds the (start, string) of notes that begin with a pluck.
+    """
+    result, sure = [], set()
+    for start, end, string, fret in notes:
+        a, b = round(start / FRAME_SEC), round(end / FRAME_SEC)
+        p = plucks[:, string]
+        peaks = [t for t in range(max(0, a - 2), b) if p[t] >= threshold and p[t] == p[max(0, t - 3) : t + 4].max()]
+        cuts = [a] + [t for t in peaks if t > a + 4 and b - t >= 3]
+        cuts = [t for i, t in enumerate(cuts) if i == 0 or t - cuts[i - 1] >= 4]
+        for i, t in enumerate(cuts):
+            stop = cuts[i + 1] if i + 1 < len(cuts) else b
+            result.append((t * FRAME_SEC, stop * FRAME_SEC, string, fret))
+            if i or any(q <= a + 3 for q in peaks):
+                sure.add((t * FRAME_SEC, string))
+    return sorted(result), sure
 
 
 def write_notes(path, models, capo=0):
     """Audio or video file -> list of notes (start, end, string, fret) with their real length."""
-    return hold_notes(frames_to_notes(transcribe(path, models, capo)), load_audio(path), capo)
+    audio = load_audio(path)
+    frets, plucks = predict_all(models, remove_capo(compute_features(audio), capo))
+    notes, sure = frames_to_notes(frets), set()
+    if plucks is not None:
+        notes, sure = split_at_plucks(notes, plucks)
+    return hold_notes(notes, audio, capo, sure)
 
 
 if __name__ == "__main__":

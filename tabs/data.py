@@ -54,8 +54,13 @@ def remove_capo(features, capo):
 
 
 def read_labels(jams_path, n_frames):
-    """Read the string and fret of every note from a GuitarSet .jams file."""
+    """Read every note from a GuitarSet .jams file.
+
+    Returns two arrays of shape (frames, 6): the fret class, and whether the string
+    is plucked in that frame (1) or only still ringing (0).
+    """
     labels = np.zeros((n_frames, N_STRINGS), dtype=np.int64)
+    plucks = np.zeros((n_frames, N_STRINGS), dtype=np.float32)
     times = np.arange(n_frames) * FRAME_SEC
     for ann in json.loads(Path(jams_path).read_text())["annotations"]:
         if ann["namespace"] != "note_midi":
@@ -66,7 +71,9 @@ def read_labels(jams_path, n_frames):
             if 0 <= fret <= N_CLASSES - 2:
                 on = (times >= note["time"]) & (times < note["time"] + note["duration"])
                 labels[on, string] = fret + 1
-    return labels
+                first = int(round(note["time"] / FRAME_SEC))
+                plucks[first : first + 2, string] = 1       # two frames: about 0.05 s
+    return labels, plucks
 
 
 def augment(x, rng):
@@ -103,8 +110,10 @@ def load_features(folder):
     clips = []
     for path in sorted(Path(folder).glob("*.npz")):
         with np.load(path) as f:
+            if "plucks" not in f:
+                raise SystemExit("These features are from an older version. Run prepare.py again.")
             clips.append({"name": path.stem, "player": int(path.stem[:2]),
-                          "x": f["x"], "y": f["y"]})
+                          "x": f["x"], "y": f["y"], "plucks": f["plucks"]})
     if not clips:
         raise SystemExit(f"No features in '{folder}'. Run prepare.py first.")
     return clips

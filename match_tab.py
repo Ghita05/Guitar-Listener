@@ -17,6 +17,7 @@ from tabs.data import OPEN_STRINGS, SR
 STEP = 128 / SR                    # one step is about 6 ms
 SKIP = 0.3                         # price of leaving out a note in the middle
 UNHEARD = 0.7                      # a note must be clearer than this to earn points
+BRIGHT = 19                        # dB; how bright the attack of a strum is (plucking one string stays below)
 MIN_GAP = 0.15                     # seconds between two plucks
 
 LINE = re.compile(r"^\s*(?:([A-Ga-g][#b]?)\s*)?[|:](.*-.*)$")
@@ -68,6 +69,21 @@ def one_pitch(loud, midi):
     return loud[max(0, b - 1) : b + 2].max(0) if b < len(loud) else np.full(loud.shape[1], -80.0)
 
 
+def find_plucks(audio):
+    """Returns (moments of the plucks in steps, their strength, their brightness in dB).
+
+    Brightness is the short burst of treble when a finger or pick brushes the strings.
+    It shows a strum even when the chord was already ringing, so no pitch gets louder.
+    """
+    strength = librosa.onset.onset_strength(y=audio, sr=SR, hop_length=128)
+    plucks = librosa.onset.onset_detect(onset_envelope=strength, sr=SR, hop_length=128, delta=0.03, wait=10)
+    sound = np.abs(librosa.stft(audio, n_fft=1024, hop_length=128))
+    treble = sound[int(1500 * 1024 / SR) : int(6000 * 1024 / SR)].mean(0)
+    treble = librosa.amplitude_to_db(treble, ref=max(sound.max(), 1e-9))
+    bright = np.array([treble[k : k + 8].max() - np.median(treble[max(0, k - 20) : max(1, k - 3)]) for k in plucks])
+    return plucks, strength[plucks], bright
+
+
 def ring_until(start, band):
     """A note ends when its pitch has faded by 20 dB, or is too soft to hear."""
     k = int(round(start / STEP))
@@ -82,8 +98,7 @@ def match(text, audio, capo=0):
     """Returns (notes, dropped). Notes are (start, end, string, fret)."""
     moments = read_tab(text)
     loud = loudness(audio)
-    strength = librosa.onset.onset_strength(y=audio, sr=SR, hop_length=128)
-    plucks = librosa.onset.onset_detect(onset_envelope=strength, sr=SR, hop_length=128, delta=0.03, wait=10)
+    plucks, strength, bright = find_plucks(audio)
     if len(plucks) == 0:
         raise ValueError("No plucked notes could be heard in this clip.")
 
@@ -98,10 +113,14 @@ def match(text, audio, capo=0):
         return (after.mean(), after.mean() - before.mean()) if len(after) else (-80.0, 0.0)
 
     heard = [[[hear(s, f, k) for k in plucks] for s, f in m] for m in moments]
-    punch = 0.3 * np.minimum(strength[plucks] / np.percentile(strength[plucks], 90), 1.2)
+    punch = 0.3 * np.minimum(strength / np.percentile(strength, 90), 1.2)
     # clear notes earn points, notes that can't be heard cost points
     fit = np.array([np.sum([[np.clip(rise, -5, 15) / 15 + 0.7 * np.clip((level + 45) / 30, -1, 1) - UNHEARD
                              for level, rise in note] for note in m], axis=0) for m in heard])
+    # strumming a chord that is still ringing: its notes are audible and the attack is bright
+    again = np.array([(len(m) >= 4) & (bright > BRIGHT) & (np.mean([[level > -42 for level, _ in note] for note in m], axis=0) >= 0.6)
+                      for m in heard])
+    fit = np.where(again, np.maximum(fit, 0.5 + (bright - BRIGHT) / 20), fit)
     gain = fit + punch
 
     # total[i, j]: best score if moment i is played by pluck j
@@ -130,7 +149,7 @@ def match(text, audio, capo=0):
         sound = [note[j] for note in heard[i]]
         # a clear note is loud and jumps up a little, or is soft and jumps up a lot
         clear = [rise > 3 and level > -32 or rise > 8 and level > -45 for level, rise in sound]
-        strum = len(clear) >= 4 and sum(clear) >= len(clear) / 2
+        strum = again[i, j] or len(clear) >= 4 and sum(clear) >= len(clear) / 2
         for (string, fret), (level, _), ok in zip(moments[i], sound, clear):
             # in a strum the hand hits every string, also those that were still ringing
             if ok or strum and level > -42:
@@ -147,18 +166,19 @@ def match(text, audio, capo=0):
     return [tuple(n) for n in notes], dropped
 
 
-def hold_notes(notes, audio, capo=0):
+def hold_notes(notes, audio, capo=0, sure=()):
     """Give the network's notes their real length.
 
     The network decides again every 23 ms, so one long note can come out in pieces.
     Pieces are joined when the pitch doesn't get louder in between (no new pluck),
     and a note lasts until its pitch has faded or its string is used again.
+    `sure` holds (start, string) of notes the network heard being plucked: never joined.
     """
     loud, held = loudness(audio), []
     for start, end, string, fret in sorted(notes):
         band = one_pitch(loud, OPEN_STRINGS[string] + capo + fret)
         same = [n for n in held if n[2] == string]
-        if same and same[-1][3] == fret and start < ring_until(same[-1][0], band):
+        if same and same[-1][3] == fret and (start, string) not in sure and start < ring_until(same[-1][0], band):
             k = int(start / STEP)
             before, after = band[max(0, k - 20) : max(1, k - 2)], band[k : k + 25]
             if len(after) and after.mean() - before.mean() < 3:
