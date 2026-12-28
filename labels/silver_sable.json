@@ -1,164 +1,8 @@
 {
  "capo": 0,
- "checked_from": 2.843,
- "checked_until": 52.133,
+ "checked_from": 29.1,
+ "checked_until": 44.4,
  "notes": [
-  {
-   "start": 2.943,
-   "end": 3.213,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 3.233,
-   "end": 4.11,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 3.5,
-   "end": 4.464,
-   "string": 4,
-   "fret": 1
-  },
-  {
-   "start": 5.178,
-   "end": 6.772,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 6.792,
-   "end": 7.556,
-   "string": 2,
-   "fret": 2
-  },
-  {
-   "start": 7.576,
-   "end": 9.193,
-   "string": 2,
-   "fret": 2
-  },
-  {
-   "start": 7.866,
-   "end": 8.162,
-   "string": 4,
-   "fret": 1
-  },
-  {
-   "start": 9.213,
-   "end": 9.448,
-   "string": 2,
-   "fret": 2
-  },
-  {
-   "start": 9.468,
-   "end": 11.021,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 10.008,
-   "end": 10.789,
-   "string": 3,
-   "fret": 2
-  },
-  {
-   "start": 10.809,
-   "end": 11.656,
-   "string": 3,
-   "fret": 2
-  },
-  {
-   "start": 11.041,
-   "end": 11.511,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 11.889,
-   "end": 12.603,
-   "string": 3,
-   "fret": 2
-  },
-  {
-   "start": 12.127,
-   "end": 12.545,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 13.16,
-   "end": 13.456,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 14.251,
-   "end": 15.592,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 16.277,
-   "end": 16.596,
-   "string": 2,
-   "fret": 2
-  },
-  {
-   "start": 17.322,
-   "end": 17.781,
-   "string": 2,
-   "fret": 2
-  },
-  {
-   "start": 17.566,
-   "end": 17.746,
-   "string": 4,
-   "fret": 1
-  },
-  {
-   "start": 19.139,
-   "end": 19.603,
-   "string": 2,
-   "fret": 2
-  },
-  {
-   "start": 19.923,
-   "end": 20.234,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 20.254,
-   "end": 21.078,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 22.622,
-   "end": 23.397,
-   "string": 3,
-   "fret": 2
-  },
-  {
-   "start": 23.417,
-   "end": 24.358,
-   "string": 3,
-   "fret": 2
-  },
-  {
-   "start": 26.239,
-   "end": 28.143,
-   "string": 2,
-   "fret": 3
-  },
-  {
-   "start": 27.568,
-   "end": 27.788,
-   "string": 3,
-   "fret": 2
-  },
   {
    "start": 29.211,
    "end": 29.371,
@@ -206,6 +50,12 @@
    "end": 33.907,
    "string": 5,
    "fret": 5
+  },
+  {
+   "start": 34.3,
+   "end": 34.56,
+   "string": 4,
+   "fret": 6
   },
   {
    "start": 34.58,
@@ -262,6 +112,12 @@
    "fret": 8
   },
   {
+   "start": 42.07,
+   "end": 42.34,
+   "string": 4,
+   "fret": 6
+  },
+  {
    "start": 42.359,
    "end": 42.8,
    "string": 4,
@@ -290,12 +146,6 @@
    "end": 45.308,
    "string": 3,
    "fret": 7
-  },
-  {
-   "start": 51.833,
-   "end": 54.799,
-   "string": 4,
-   "fret": 6
   }
  ]
 }
