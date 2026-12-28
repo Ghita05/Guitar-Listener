@@ -1,0 +1,76 @@
+@font-face { font-family: "Cabin"; font-weight: 400; src: url("/web/cabin-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Cabin"; font-weight: 700; src: url("/web/cabin-latin-700-normal.woff2") format("woff2"); }
+
+:root {
+  --spruce: #dfe5e1;
+  --sheet: #f6f8f5;
+  --rosewood: #35201b;
+  --soft: #66534c;
+  --edge: #b9c3bc;
+  --original: #0d6a5f;
+  --model: #bf3b26;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--spruce); color: var(--rosewood);
+  font: 400 17px/1.45 "Cabin", "Gill Sans", sans-serif;
+}
+header, main { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: end; justify-content: space-between; padding-block: 28px 22px; }
+h1 { font-size: 40px; line-height: 1; margin: 0 0 6px; }
+h2 { font-size: 26px; line-height: 1.15; margin: 0; }
+p { margin: 0; }
+header p, #status, .note { color: var(--soft); }
+
+form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.field { display: grid; gap: 3px; font-size: 16px; color: var(--soft); }
+select, button, .button {
+  font: inherit; height: 44px; padding: 0 16px; border-radius: 4px;
+  border: 1px solid var(--rosewood); background: transparent; color: var(--rosewood); cursor: pointer;
+}
+select { padding: 0 10px; background: var(--sheet); }
+button, .button { font-weight: 700; }
+.button { display: inline-flex; align-items: center; background: var(--rosewood); color: var(--sheet); }
+.button input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+button:hover:not(:disabled) { background: var(--sheet); }
+.button:hover { background: #4d3129; }
+button:disabled, input:disabled { opacity: .45; cursor: default; }
+:focus-visible, .button:focus-within, fieldset label:focus-within { outline: 3px solid var(--original); outline-offset: 2px; }
+
+.stage { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 28px; align-items: stretch; }
+.screen { position: relative; align-self: start; background: var(--rosewood); aspect-ratio: 9 / 13; overflow: hidden; }
+.screen video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#blank { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--spruce); }
+.sheet { display: flex; flex-direction: column; align-items: start; min-width: 0; }
+#status.error { color: var(--model); font-weight: 700; }
+#tab { width: 100%; flex: none; height: 300px; margin: 14px 0; background: var(--sheet); }
+.quiet { border-color: var(--edge); }
+
+#neck { display: block; width: 100%; height: 190px; margin: 24px 0 14px; }
+
+.transport { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: end; }
+#play { min-width: 104px; background: var(--rosewood); color: var(--sheet); }
+#play:hover:not(:disabled) { background: #4d3129; }
+.seek { flex: 1 1 240px; display: grid; }
+.seek input { width: 100%; height: 24px; accent-color: var(--rosewood); }
+#clock { font-size: 16px; color: var(--soft); font-variant-numeric: tabular-nums; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; }
+legend { font-size: 16px; color: var(--soft); padding: 0; margin-bottom: 3px; }
+fieldset label { cursor: pointer; }
+fieldset input { position: absolute; opacity: 0; }
+fieldset span { display: grid; place-content: center; height: 44px; padding: 0 18px; border: 1px solid var(--rosewood); margin-left: -1px; font-weight: 700; }
+fieldset input:checked + span { color: #fff; background: var(--rosewood); }
+fieldset .original input:checked + span { background: var(--original); border-color: var(--original); }
+fieldset .model input:checked + span { background: var(--model); border-color: var(--model); }
+.note { padding: 16px 0 40px; font-size: 16px; }
+
+@media (max-width: 760px) {
+  header, main { padding-inline: 16px; }
+  .stage { grid-template-columns: 1fr; gap: 18px; }
+  .screen { aspect-ratio: 4 / 3; }
+  .screen video { object-fit: contain; }
+  #tab { height: 240px; }
+  #neck { height: 170px; }
+}

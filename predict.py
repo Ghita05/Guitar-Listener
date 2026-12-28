@@ -37,16 +37,19 @@ def notes_to_tab(notes, together=0.07, per_line=20):
     return "\n".join(lines)
 
 
-def transcribe(path, model_files, capo=0):
-    """Audio or video file -> one fret class per frame and string."""
+def load_models(files):
     models = []
-    for file in model_files:
+    for file in files:
         saved = torch.load(file, map_location="cpu", weights_only=True)
         model = TabNet(saved["context"])
         model.load_state_dict(saved["weights"])
         models.append(model)
-    features = remove_capo(compute_features(load_audio(path)), capo)
-    return predict_clip(models, features, saved["window"])
+    return models
+
+
+def transcribe(path, models, capo=0):
+    """Audio or video file -> one fret class per frame and string."""
+    return predict_clip(models, remove_capo(compute_features(load_audio(path)), capo))
 
 
 if __name__ == "__main__":
@@ -57,5 +60,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 0 <= args.capo <= 12:
         parser.error("--capo must be between 0 and 12")
-    pred = transcribe(args.file, args.model, args.capo)
+    pred = transcribe(args.file, load_models(args.model), args.capo)
     print(notes_to_tab(frames_to_notes(pred)) or "No notes found.")

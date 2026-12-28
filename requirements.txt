@@ -5,3 +5,4 @@ torch
 pytest
 opencv-python-headless
 pillow
+flask

@@ -4,6 +4,19 @@ Give it a recording of a guitar, and it writes the tab: which **string** and whi
 
 > **Status: proof of concept.** Trained and tested on GuitarSet. Phone recordings are still harder for it; that is the current work.
 
+## Try the app
+
+The trained models are included, so you don't need to train anything (needs Python and ffmpeg):
+
+```bash
+pip install -r requirements.txt
+python app.py          # then open http://127.0.0.1:5000
+```
+
+Open a clip, hear what was played, then hear what the network wrote, played by a synthesised guitar (Karplus-Strong). Everything runs on your computer.
+
+By ear you can check the **notes**, but not the **strings**: the same pitch sounds the same on every string here. Use the tab and the fretboard for that.
+
 ## The problem
 
 The same note exists in several places on a guitar. The open high E is also fret 5 on the B string and fret 9 on the G string. The pitch is identical, so the sound alone gives only small clues.
