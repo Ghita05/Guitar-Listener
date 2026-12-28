@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from predict import frames_to_notes, load_models, transcribe
+from predict import load_models, write_notes
 
 W, H = 1280, 720
 BACK, PANEL, LINE, TEXT, DIM = "#101418", "#1a2027", "#4a5663", "#f2f4f5", "#93a0ad"
@@ -22,7 +22,7 @@ parser.add_argument("--title", default="")
 parser.add_argument("--out", default="demo.mp4")
 args = parser.parse_args()
 
-notes = frames_to_notes(transcribe(args.file, load_models(args.model), args.capo))
+notes = write_notes(args.file, load_models(args.model), args.capo)
 font = {size: ImageFont.load_default(size) for size in (18, 22, 24, 34)}
 
 video = cv2.VideoCapture(args.file)

@@ -4,7 +4,7 @@
 
 const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];    // MIDI notes of E A D G B e
 
-function pluckedString(midi, sampleRate, seconds = 3) {
+function pluckedString(midi, sampleRate, seconds = 5) {
   const pitch = 440 * 2 ** ((midi - 69) / 12);
   const period = sampleRate / pitch;
   // averaging two samples delays the loop by half a sample; the allpass filter adds the fraction left

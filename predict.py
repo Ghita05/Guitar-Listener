@@ -3,6 +3,7 @@ import argparse
 
 import torch
 
+from match_tab import hold_notes
 from tabs.data import FRAME_SEC, compute_features, load_audio, remove_capo
 from tabs.models import TabNet, predict_clip
 
@@ -52,6 +53,11 @@ def transcribe(path, models, capo=0):
     return predict_clip(models, remove_capo(compute_features(load_audio(path)), capo))
 
 
+def write_notes(path, models, capo=0):
+    """Audio or video file -> list of notes (start, end, string, fret) with their real length."""
+    return hold_notes(frames_to_notes(transcribe(path, models, capo)), load_audio(path), capo)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file")
@@ -60,5 +66,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 0 <= args.capo <= 12:
         parser.error("--capo must be between 0 and 12")
-    pred = transcribe(args.file, load_models(args.model), args.capo)
-    print(notes_to_tab(frames_to_notes(pred)) or "No notes found.")
+    print(notes_to_tab(write_notes(args.file, load_models(args.model), args.capo)) or "No notes found.")

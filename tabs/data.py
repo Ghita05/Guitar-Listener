@@ -84,6 +84,20 @@ def augment(x, rng):
     return np.clip(y / y.max(), 0, 1).astype(np.float32)
 
 
+def move_up_the_neck(x, y, rng, most=7):
+    """Pretend the whole hand is a few frets higher (2 bins per fret).
+
+    GuitarSet is mostly played on the low frets, so the high ones need more examples.
+    An open string becomes a barre: fret 0 moved up by 3 is fret 3.
+    """
+    frets = int(rng.integers(0, min(most, N_CLASSES - 1 - y.max()) + 1))
+    if frets == 0:
+        return x, y
+    moved = np.repeat(x.min(axis=1, keepdims=True), N_BINS, axis=1)
+    moved[:, 2 * frets :] = x[:, : -2 * frets]
+    return moved, np.where(y > 0, y + frets, 0)
+
+
 def load_features(folder):
     """Load everything prepare.py saved. The first two characters are the player."""
     clips = []

@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tabs.data import augment, load_features, split_by_player
+from tabs.data import augment, load_features, move_up_the_neck, split_by_player
 from tabs.metrics import evaluate
 from tabs.models import TabNet, predict_clip
 
@@ -21,6 +21,7 @@ parser.add_argument("--window", type=int, default=200, help="frames per example 
 parser.add_argument("--batch", type=int, default=16)
 parser.add_argument("--lr", type=float, default=5e-4)
 parser.add_argument("--augment", action="store_true", help="vary the tone and noise of the training clips")
+parser.add_argument("--move", action="store_true", help="also move training clips up the neck, to learn high frets")
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--out", default="runs")
 args = parser.parse_args()
@@ -44,6 +45,8 @@ def epoch_batches():
     order = rng.permutation(len(windows))
     for i in range(0, len(order), args.batch):
         xs, ys = zip(*(windows[j] for j in order[i : i + args.batch]))
+        if args.move:           # half of the windows are moved up the neck
+            xs, ys = zip(*(move_up_the_neck(x, y, rng) if rng.random() < 0.5 else (x, y) for x, y in zip(xs, ys)))
         if args.augment:
             xs = [augment(x, rng) for x in xs]
         yield (torch.from_numpy(np.stack(xs)).to(device),
@@ -54,7 +57,7 @@ model = TabNet(args.context).to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
 loss_fn = nn.CrossEntropyLoss()
 name = "cnn" if args.context == "none" else "cnn_transformer"
-name += "_aug" if args.augment else ""
+name += ("_aug" if args.augment else "") + ("_move" if args.move else "")
 Path(args.out).mkdir(parents=True, exist_ok=True)
 checkpoint = Path(args.out) / f"{name}_p{args.test_player}.pt"
 best, waited, history = -1.0, 0, []

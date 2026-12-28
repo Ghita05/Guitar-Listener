@@ -8,6 +8,7 @@ let capo = 0;
 let tabText = "";
 let next = 0;            // the next note the synthesiser has to play
 let comparing = false;   // "original, then model" is running
+let openedFile = null;   // the file of a clip that isn't an example
 let request = 0;         // so that a slow answer can't replace a newer clip
 
 // ---------- opening a clip ----------
@@ -28,6 +29,7 @@ async function openClip(source, title, listen) {
     const answer = await listen();
     if (mine !== request) return;
     ({ notes, capo } = answer);
+    newClip(notes, answer.correction);
     tabText = answer.tab;
     say(notes.length ? `The model heard ${notes.length} notes${capo ? `. Frets are counted from the capo on fret ${capo}` : ""}.`
                      : "The model heard no notes. Try a louder clip with only guitar.", !notes.length);
@@ -37,8 +39,8 @@ async function openClip(source, title, listen) {
   }
 }
 
-async function post(url, body) {
-  const response = await fetch(url, { method: "POST", body })
+async function post(url, body, headers) {
+  const response = await fetch(url, { method: "POST", body, headers })
     .catch(() => { throw new Error("The app isn't running. Start it again with python app.py."); });
   const answer = await response.json().catch(() => ({ error: "The model couldn't finish. Check the terminal for details." }));
   if (!response.ok) throw new Error(answer.error);
@@ -47,6 +49,7 @@ async function post(url, body) {
 
 function openFile(file) {
   $("demo").value = "";
+  openedFile = file;
   openClip(URL.createObjectURL(file), file.name.replace(/\.\w+$/, ""), () => {
     const form = new FormData();
     form.append("clip", file);
@@ -83,7 +86,7 @@ function say(text, isError = false) {
 }
 
 function setReady(ready) {
-  for (const id of ["play", "compare", "seek"]) $(id).disabled = !ready;
+  for (const id of ["play", "compare", "seek", "fix"]) $(id).disabled = !ready;
   $("save").disabled = !tabText;
 }
 
@@ -98,7 +101,7 @@ function setVoice(value) {
 
 // Forget what was planned and continue from where the video is now.
 function resync() {
-  video.muted = voice() === "model";
+  video.muted = voice() === "model" || voice() === "correct";
   if (guitar.audio) guitar.silence();
   next = notes.findIndex((n) => n.start >= video.currentTime - 0.02);
   if (next < 0) next = notes.length;
@@ -139,6 +142,7 @@ video.onended = () => {
   comparing = false;
   video.currentTime = 0;
   setVoice("model");
+  show("model");
   play();
 };
 video.onplay = () => { $("play").textContent = "Pause"; };
@@ -151,16 +155,21 @@ video.onloadedmetadata = () => {
 video.onerror = () => { if (video.src) say("This browser can't play that file. Try an MP4 or MP3.", true); };
 $("seek").oninput = () => { video.currentTime = $("seek").value; };
 $("speed").onchange = () => { video.playbackRate = video.defaultPlaybackRate = +$("speed").value; resync(); };
-$("voice").onchange = () => { comparing = false; resync(); };
-$("save").onclick = () => {
+$("voice").onchange = () => {
+  comparing = false;
+  if (voice() === "model" || voice() === "correct") show(voice());
+  else resync();
+};
+function download(text, name) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([tabText], { type: "text/plain" }));
-  link.download = `${$("title").textContent} tab.txt`;
+  link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  link.download = name;
   link.click();
   URL.revokeObjectURL(link.href);
-};
+}
+$("save").onclick = () => download(tabText, `${$("title").textContent} tab.txt`);
 document.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && !$("play").disabled && !e.target.closest("button, input, select, label")) {
+  if (e.code === "Space" && !$("play").disabled && !e.target.closest("button, input, select, label, textarea")) {
     e.preventDefault();
     $("play").click();
   }
@@ -168,7 +177,7 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- drawing ----------
 
-const INK = "#35201b", MODEL = "#bf3b26", EDGE = "#b9c3bc", SOFT = "#66534c";
+const INK = "#35201b", TRUE = "#0d6a5f", EDGE = "#b9c3bc", SOFT = "#66534c";
 const FACE = '"Cabin", "Gill Sans", sans-serif';
 
 function canvas(id) {                      // sharp on every screen
@@ -184,10 +193,16 @@ function canvas(id) {                      // sharp on every screen
   return [g, w, h];
 }
 
+function tabPlaces(w, h) {                 // also used to find which note was clicked
+  const gap = Math.min(46, (h - 60) / 5), left = 44;
+  return { gap, left, top: (h - 5 * gap) / 2, head: left + (w - left) * 0.3, speed: Math.min(190, w * 0.28) };
+}
+
+const lit = () => (shown === "correct" ? TRUE : "#bf3b26");      // red: the model, green: the correct tab
+
 function drawTab(t) {
   const [g, w, h] = canvas("tab");
-  const gap = Math.min(46, (h - 60) / 5), top = (h - 5 * gap) / 2;
-  const left = 44, head = left + (w - left) * 0.3, speed = Math.min(190, w * 0.28);
+  const { gap, left, top, head, speed } = tabPlaces(w, h);
   const y = (string) => top + (5 - string) * gap;       // high e on top
   g.textAlign = "center";
   for (let s = 0; s < 6; s++) {
@@ -200,11 +215,12 @@ function drawTab(t) {
     const x = head + (n.start - t) * speed, end = head + (n.end - t) * speed;
     if (end < left || x > w + 20) continue;
     const now = t >= n.start && t < n.end;
-    g.fillStyle = now ? MODEL : EDGE;
+    g.fillStyle = now ? lit() : EDGE;
     g.fillRect(x, y(n.string) - 2.5, Math.max(4, end - x), 5);
     g.fillStyle = "#f6f8f5"; g.fillRect(x - 11, y(n.string) - 13, 22, 26);
-    g.fillStyle = now ? MODEL : INK;
+    g.fillStyle = now ? lit() : INK;
     g.font = `700 25px ${FACE}`; g.fillText(n.fret, x, y(n.string) + 1);
+    if (n === selected) { g.strokeStyle = TRUE; g.lineWidth = 2; g.strokeRect(x - 14, y(n.string) - 15, 28, 30); }
   }
   g.restore();
   g.fillStyle = INK; g.fillRect(head - 1, top - 22, 2, 5 * gap + 44);
@@ -257,7 +273,7 @@ function drawNeck(t) {
   }
   for (const n of ringing) {
     const open = n.fret === 0, x = open ? nut - 26 : middle(Math.min(n.fret, FRETS));
-    g.fillStyle = MODEL; g.beginPath(); g.arc(x, y(n.string), 12, 0, 7); g.fill();
+    g.fillStyle = lit(); g.beginPath(); g.arc(x, y(n.string), 12, 0, 7); g.fill();
     g.fillStyle = "#fff"; g.font = `700 17px ${FACE}`; g.fillText(n.fret, x, y(n.string) + 1);
   }
 }
@@ -271,7 +287,7 @@ function draw() {
   $("clock").textContent = `${clock(t)} / ${clock(video.duration || 0)}`;
   requestAnimationFrame(draw);
 }
-draw();
+requestAnimationFrame(draw);               // starts once every script is loaded
 
 if (window.PREVIEW) addDemos(window.PREVIEW);
 else fetch("/demos").then((r) => r.json()).then(addDemos).catch(() => {});

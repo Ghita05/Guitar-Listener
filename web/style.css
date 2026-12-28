@@ -45,8 +45,23 @@ button:disabled, input:disabled { opacity: .45; cursor: default; }
 #blank { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: var(--spruce); }
 .sheet { display: flex; flex-direction: column; align-items: start; min-width: 0; }
 #status.error { color: var(--model); font-weight: 700; }
-#tab { width: 100%; flex: none; height: 300px; margin: 14px 0; background: var(--sheet); }
+#tab { width: 100%; flex: none; height: 300px; background: var(--sheet); }
 .quiet { border-color: var(--edge); }
+.row { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; }
+.paper { position: relative; width: 100%; margin: 14px 0; }
+.paper canvas { display: block; }
+#which { position: absolute; right: 12px; top: 6px; font-size: 16px; font-weight: 700; color: var(--model); }
+#which.correct { color: var(--original); }
+#pop { position: absolute; z-index: 1; display: flex; gap: 8px; align-items: center; padding: 8px; background: #fff; border: 2px solid var(--original); border-radius: 4px; }
+#pop button { height: 38px; padding: 0 12px; }
+#pop input { font: inherit; font-weight: 700; width: 64px; height: 38px; margin-left: 4px; padding: 0 8px; border: 1px solid var(--rosewood); border-radius: 4px; background: #fff; color: var(--rosewood); }
+#fixarea { display: grid; gap: 12px; margin-top: 20px; padding: 16px 18px 18px; border-left: 5px solid var(--original); background: var(--sheet); }
+#fixarea > label { font-weight: 700; }
+textarea { font: 15px/1.35 ui-monospace, "DejaVu Sans Mono", monospace; width: 100%; padding: 10px 12px; border: 1px solid var(--rosewood); border-radius: 4px; background: #fff; color: var(--rosewood); resize: vertical; white-space: pre; overflow: auto; }
+#match { background: var(--original); border-color: var(--original); color: #fff; }
+#fixarea #match:hover:not(:disabled) { background: #0a5148; }
+#saved { align-self: center; color: var(--original); font-weight: 700; }
+.hint { color: var(--soft); }
 
 #neck { display: block; width: 100%; height: 190px; margin: 24px 0 14px; }
 
@@ -62,7 +77,8 @@ fieldset label { cursor: pointer; }
 fieldset input { position: absolute; opacity: 0; }
 fieldset span { display: grid; place-content: center; height: 44px; padding: 0 18px; border: 1px solid var(--rosewood); margin-left: -1px; font-weight: 700; }
 fieldset input:checked + span { color: #fff; background: var(--rosewood); }
-fieldset .original input:checked + span { background: var(--original); border-color: var(--original); }
+fieldset input:disabled + span { opacity: .45; cursor: default; }
+fieldset .original input:checked + span, fieldset .correct input:checked + span { background: var(--original); border-color: var(--original); }
 fieldset .model input:checked + span { background: var(--model); border-color: var(--model); }
 .note { padding: 16px 0 40px; font-size: 16px; }
 

@@ -14,3 +14,4 @@ __pycache__/
 guitar_clips/
 !demo_clips/*.mp4
 !models/*.pt
+!models/augmented/*.pt

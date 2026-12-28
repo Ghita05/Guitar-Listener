@@ -84,19 +84,28 @@ Mean ± standard deviation over the six guitarists. Each one is tested by a mode
 | Logistic regression | 0.698 ± 0.038 | 0.577 ± 0.039 | 0.047 ± 0.009 |
 | CNN | 0.798 ± 0.030 | 0.691 ± 0.050 | 0.019 ± 0.005 |
 | **CNN + Transformer** | **0.830 ± 0.025** | **0.739 ± 0.039** | **0.008 ± 0.003** |
+| CNN + Transformer, trained with augmentation | 0.833 ± 0.023 | 0.738 ± 0.045 | 0.008 ± 0.002 |
 
 The Transformer is better than the CNN alone for **all six guitarists** (tab_f1: +0.02 to +0.09). It also has about twice as many parameters, so part of the gain could come from its size. The scores for each guitarist are in `results/`.
+
+Augmentation (random tone and noise during training) makes no real difference on GuitarSet's clean studio sound. Its purpose is phone recordings, so it has to be judged on those: see below.
 
 ## Limits
 
 - It assumes standard tuning. With a capo, use `predict.py --capo 3`: frets are then counted from the capo.
 - GuitarSet is acoustic guitar only, so electric guitar is harder.
 - All six guitarists play the same 30 lead sheets. The test player is new, but the songs are not.
-- It finds when a note starts and stops, not when the same note is picked again.
+- The network decides again every 23 ms, so a long note can come out in pieces. `hold_notes` joins the pieces and measures in the sound how long the note rings. It doesn't change which notes the network heard.
+- When the same note is picked again softly, it can be missed.
 
 ## Demo clips
 
-`demo_clips/` holds six short videos of me playing, listed in `clips.csv`. They are **never used for training**: they test the model on a new player, guitar and phone microphone. They have no tab labels yet, so for now they show results but don't score them.
+`demo_clips/` holds six short videos of me playing, listed in `clips.csv`. They are **never used for training**: they test the model on a new player, guitar and phone microphone. To score them, I add the correct tab in the app (**Add the correct tab**): paste the tab I play from, and `match_tab.py` lines it up with the recording. It uses no neural network, so it doesn't favour any model. Only the matched notes are saved in `labels/`, never the pasted text. Then:
+
+```bash
+python score_clips.py --model models/*.pt              # trained on clean sound
+python score_clips.py --model models/augmented/*.pt    # trained with augmentation (used by the app)
+```
 
 ## Credits
 

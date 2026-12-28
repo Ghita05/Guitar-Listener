@@ -35,9 +35,37 @@
     <div class="sheet">
       <h2 id="title">No clip yet</h2>
       <p id="status" role="status">Short clips of guitar alone work best.</p>
-      <canvas id="tab" role="img" aria-label="Scrolling guitar tab"></canvas>
-      <button type="button" class="quiet" id="save" disabled>Save tab as text</button>
+      <div class="paper">
+        <canvas id="tab" role="img" aria-label="Scrolling guitar tab"></canvas>
+        <p id="which" class="model">The model's tab</p>
+        <div id="pop" hidden>
+          <label>Fret <input type="number" id="fret" min="0" max="19"></label>
+          <button type="button" id="remove">Delete</button>
+          <button type="button" id="done">Done</button>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" class="quiet" id="save" disabled>Save tab as text</button>
+        <button type="button" class="quiet" id="fix" aria-expanded="false" disabled>Add the correct tab</button>
+      </div>
     </div>
+  </section>
+
+  <section id="fixarea" aria-label="Correct tab" hidden>
+    <label for="mytab">Paste the tab you play from. A whole song is fine: the app finds the part you recorded.</label>
+    <textarea id="mytab" rows="7" spellcheck="false" placeholder="e|-----------------|
+B|---12-----10-----|
+G|-----------------|
+D|---12--10--------|
+A|-----------------|
+E|---0-------------|"></textarea>
+    <div class="row">
+      <button type="button" id="match">Match to my recording</button>
+      <button type="button" id="savefile" hidden>Save as a file</button>
+      <span id="saved" role="status"></span>
+    </div>
+    <p id="matched" role="status"></p>
+    <p class="hint">Click a number in the tab above to change or delete it. Double-click a string to add a note.</p>
   </section>
 
   <canvas id="neck" role="img" aria-label="Guitar neck showing the notes the model hears now"></canvas>
@@ -53,6 +81,7 @@
       <legend>What you hear</legend>
       <label class="original"><input type="radio" name="voice" value="original" checked><span>Original</span></label>
       <label class="model"><input type="radio" name="voice" value="model"><span>Model</span></label>
+      <label class="correct"><input type="radio" name="voice" value="correct" id="voicecorrect" disabled><span>Correct</span></label>
       <label class="both"><input type="radio" name="voice" value="both"><span>Both</span></label>
     </fieldset>
     <label class="field">Speed
@@ -63,5 +92,6 @@
 </main>
 <script src="/web/guitar.js"></script>
 <script src="/web/app.js"></script>
+<script src="/web/correct.js"></script>
 </body>
 </html>

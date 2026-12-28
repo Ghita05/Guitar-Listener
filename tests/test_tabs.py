@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from predict import frames_to_notes, notes_to_tab
-from tabs.data import N_BINS, SR, augment, compute_features, read_labels, remove_capo, split_by_player
+from tabs.data import N_BINS, SR, augment, compute_features, move_up_the_neck, read_labels, remove_capo, split_by_player
 from tabs.metrics import count, summarise
 from tabs.models import TabNet, predict_clip
 
@@ -85,3 +85,15 @@ def test_models_can_vote():
     model = TabNet("transformer")
     x = np.random.rand(250, N_BINS).astype(np.float32)
     assert (predict_clip([model, model], x) == predict_clip(model, x)).all()
+
+
+def test_moving_up_the_neck_moves_sound_and_labels_together():
+    x = np.zeros((10, N_BINS), np.float32)
+    x[:, 56] = 1                                      # E3: bin 32 is E2, one octave is 24 bins
+    y = np.zeros((10, 6), int)
+    y[:, 2] = 3                                       # D string, fret 2
+    for seed in range(20):
+        x2, y2 = move_up_the_neck(x, y, np.random.default_rng(seed))
+        assert x2[0].argmax() - 56 == 2 * (y2[0, 2] - 3) and y2[:, [0, 1, 3, 4, 5]].sum() == 0
+    y[:, 5] = 20                                      # already at the last fret: nothing may move
+    assert (move_up_the_neck(x, y, np.random.default_rng(1))[1] == y).all()
