@@ -1,24 +1,19 @@
-"""Line up a written tab with a recording.
-
-A tab says WHICH notes come in which order, but not WHEN they were played. Here we
-  1. read the notes from the text,
-  2. find every pluck in the recording,
-  3. choose, in order, the pluck that fits each note best (dynamic programming),
-  4. drop the notes that can't be heard at that moment.
-No neural network is used, so the result can be used to score the networks fairly.
-"""
+"""Line up a written tab with a recording and save it in labels/."""
+import argparse
+import json
 import re
+from pathlib import Path
 
 import librosa
 import numpy as np
 
-from tabs.data import OPEN_STRINGS, SR
+from tabs.data import OPEN_STRINGS, SR, load_audio
 
-STEP = 128 / SR                    # one step is about 6 ms
-SKIP = 0.3                         # price of leaving out a note in the middle
-UNHEARD = 0.7                      # a note must be clearer than this to earn points
-BRIGHT = 19                        # dB; how bright the attack of a strum is (plucking one string stays below)
-MIN_GAP = 0.15                     # seconds between two plucks
+STEP = 128 / SR
+SKIP = 0.3
+UNHEARD = 0.7
+BRIGHT = 19
+MIN_GAP = 0.15
 
 LINE = re.compile(r"^\s*(?:([A-Ga-g][#b]?)\s*)?[|:](.*-.*)$")
 
@@ -38,7 +33,7 @@ def read_tab(text):
             for row, (_, body) in enumerate(block):
                 for n in re.finditer(r"\d+", body):
                     digits = [(n.start(), n[0])]
-                    if len(n[0]) > 2 or n[0][0] == "0" or int(n[0]) > 19:      # "00" is two plucks
+                    if len(n[0]) > 2 or n[0][0] == "0" or int(n[0]) > 19:
                         digits = [(n.start() + i, d) for i, d in enumerate(n[0])]
                     found += [(column, column + len(d), 5 - row, int(d)) for column, d in digits]
             last_end = -1
@@ -58,7 +53,6 @@ def read_tab(text):
 def loudness(audio):
     """How loud every pitch is over time, in dB (3 bins per semitone, starting at C2)."""
     tuning = librosa.estimate_tuning(y=audio, sr=SR, bins_per_octave=36)
-    # short windows: less exact pitch than the network's input, but exact timing
     return librosa.amplitude_to_db(np.abs(librosa.cqt(
         audio, sr=SR, hop_length=128, fmin=librosa.midi_to_hz(36), n_bins=36 * 5 + 24,
         bins_per_octave=36, tuning=tuning, filter_scale=0.6)), ref=np.max, top_db=80)
@@ -70,11 +64,7 @@ def one_pitch(loud, midi):
 
 
 def find_plucks(audio):
-    """Returns (moments of the plucks in steps, their strength, their brightness in dB).
-
-    Brightness is the short burst of treble when a finger or pick brushes the strings.
-    It shows a strum even when the chord was already ringing, so no pitch gets louder.
-    """
+    """Returns (moments of the plucks in steps, their strength, their brightness in dB)."""
     strength = librosa.onset.onset_strength(y=audio, sr=SR, hop_length=128)
     plucks = librosa.onset.onset_detect(onset_envelope=strength, sr=SR, hop_length=128, delta=0.03, wait=10)
     sound = np.abs(librosa.stft(audio, n_fft=1024, hop_length=128))
@@ -87,7 +77,7 @@ def find_plucks(audio):
 def ring_until(start, band):
     """A note ends when its pitch has faded by 20 dB, or is too soft to hear."""
     k = int(round(start / STEP))
-    smooth = np.convolve(np.pad(band[k:], (0, 15), "edge"), np.ones(16) / 16, "valid")      # 0.1 s average
+    smooth = np.convolve(np.pad(band[k:], (0, 15), "edge"), np.ones(16) / 16, "valid")
     peak = smooth[: int(0.25 / STEP)].argmax()
     faded = np.flatnonzero(smooth[peak:] < max(smooth[peak] - 20, -50))
     length = (peak + faded[0]) * STEP if len(faded) else (len(band) - 1 - k) * STEP
@@ -114,22 +104,19 @@ def match(text, audio, capo=0):
 
     heard = [[[hear(s, f, k) for k in plucks] for s, f in m] for m in moments]
     punch = 0.3 * np.minimum(strength / np.percentile(strength, 90), 1.2)
-    # clear notes earn points, notes that can't be heard cost points
     fit = np.array([np.sum([[np.clip(rise, -5, 15) / 15 + 0.7 * np.clip((level + 45) / 30, -1, 1) - UNHEARD
                              for level, rise in note] for note in m], axis=0) for m in heard])
-    # strumming a chord that is still ringing: its notes are audible and the attack is bright
     again = np.array([(len(m) >= 4) & (bright > BRIGHT) & (np.mean([[level > -42 for level, _ in note] for note in m], axis=0) >= 0.6)
                       for m in heard])
     fit = np.where(again, np.maximum(fit, 0.5 + (bright - BRIGHT) / 20), fit)
     gain = fit + punch
 
-    # total[i, j]: best score if moment i is played by pluck j
     total, came_from = np.zeros_like(gain), {}
     best, best_i = np.full(len(plucks), -np.inf), np.zeros(len(plucks), int)
     for i in range(len(moments)):
         for j in range(len(plucks)):
             allowed = np.flatnonzero(plucks[j] - plucks[:j] >= MIN_GAP / STEP)
-            total[i, j] = gain[i, j]                       # start here: earlier moments aren't in the clip
+            total[i, j] = gain[i, j]
             if len(allowed):
                 p = allowed[best[allowed].argmax()]
                 if best[p] > 0:
@@ -147,33 +134,24 @@ def match(text, audio, capo=0):
     notes, dropped = [], 0
     for i, j in reversed(chain):
         sound = [note[j] for note in heard[i]]
-        # a clear note is loud and jumps up a little, or is soft and jumps up a lot
         clear = [rise > 3 and level > -32 or rise > 8 and level > -45 for level, rise in sound]
         strum = again[i, j] or len(clear) >= 4 and sum(clear) >= len(clear) / 2
         for (string, fret), (level, _), ok in zip(moments[i], sound, clear):
-            # in a strum the hand hits every string, also those that were still ringing
             if ok or strum and level > -42:
                 notes.append([float(plucks[j] * STEP), 0.0, string, fret])
             else:
                 dropped += 1
     for n in notes:
-        later = [m[0] for m in notes if m[2] == n[2] and m[0] > n[0]]      # the string is played again
+        later = [m[0] for m in notes if m[2] == n[2] and m[0] > n[0]]
         together = [ring_until(m[0], pitch_loudness(m[2], m[3])) for m in notes if m[0] == n[0]]
         own = ring_until(n[0], pitch_loudness(n[2], n[3]))
-        if len(together) >= 4:                             # the strings of a strum fade together
+        if len(together) >= 4:
             own = max(own, float(np.median(together)))
         n[1] = min([own] + [t - 0.02 for t in later])
     return [tuple(n) for n in notes], dropped
 
 
 def hold_notes(notes, audio, capo=0, sure=()):
-    """Give the network's notes their real length.
-
-    The network decides again every 23 ms, so one long note can come out in pieces.
-    Pieces are joined when the pitch doesn't get louder in between (no new pluck),
-    and a note lasts until its pitch has faded or its string is used again.
-    `sure` holds (start, string) of notes the network heard being plucked: never joined.
-    """
     loud, held = loudness(audio), []
     for start, end, string, fret in sorted(notes):
         band = one_pitch(loud, OPEN_STRINGS[string] + capo + fret)
@@ -190,3 +168,25 @@ def hold_notes(notes, audio, capo=0, sure=()):
         n[1] = min([max(n[1], ring_until(n[0], one_pitch(loud, OPEN_STRINGS[n[2]] + capo + n[3])))]
                    + [max(n[0] + 0.03, t - 0.02) for t in later])
     return [tuple(n) for n in held]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("clip", type=Path)
+    parser.add_argument("tab", type=Path, help="text file with the tab")
+    parser.add_argument("--capo", type=int, default=0)
+    parser.add_argument("--out", type=Path, default=Path("labels"))
+    args = parser.parse_args()
+    try:
+        notes, dropped = match(args.tab.read_text(), load_audio(args.clip), args.capo)
+    except ValueError as problem:
+        raise SystemExit(problem)
+    if len(notes) < 3:
+        raise SystemExit("This tab doesn't match the recording. Is it the same song and capo?")
+    label = {"capo": args.capo, "checked_from": max(0, round(notes[0][0] - 0.1, 3)),
+             "checked_until": round(notes[-1][0] + 0.3, 3),
+             "notes": [{"start": round(a, 3), "end": round(b, 3), "string": s, "fret": f} for a, b, s, f in notes]}
+    args.out.mkdir(exist_ok=True)
+    out = args.out / f"{args.clip.stem}.json"
+    out.write_text(json.dumps(label, indent=1))
+    print(f"Saved {out}: {len(notes)} notes, {dropped} not heard in the recording")

@@ -1,4 +1,4 @@
-"""Step 3: train the CNN, with or without the Transformer."""
+"""Train the CNN, the control or the CNN + Transformer."""
 import argparse
 import json
 from pathlib import Path
@@ -35,7 +35,6 @@ print(f"{device} | train {len(train)}  val {len(val)}  test {len(test)} clips")
 
 
 def epoch_batches():
-    """Cut every training clip into windows, from a new random start each epoch."""
     windows = []
     for clip in train:
         first = rng.integers(0, max(1, min(args.window, len(clip["x"]) - args.window + 1)))
@@ -47,7 +46,7 @@ def epoch_batches():
     order = rng.permutation(len(windows))
     for i in range(0, len(order), args.batch):
         xs, ys, ps = zip(*(windows[j] for j in order[i : i + args.batch]))
-        if args.move:           # half of the windows are moved up the neck
+        if args.move:
             xs, ys = zip(*(move_up_the_neck(x, y, rng) if rng.random() < 0.5 else (x, y) for x, y in zip(xs, ys)))
         if args.augment:
             xs = [augment(x, rng) for x in xs]
@@ -59,7 +58,6 @@ def epoch_batches():
 model = TabNet(args.context, plucks=args.plucks).to(device)
 optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
 loss_fn = nn.CrossEntropyLoss()
-# plucks are rare (a few % of the frames), so each one counts five times
 pluck_loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(5.0, device=device))
 name = {"none": "cnn", "alone": "cnn_alone", "transformer": "cnn_transformer"}[args.context]
 name += ("_aug" if args.augment else "") + ("_move" if args.move else "") + ("_plucks" if args.plucks else "")
@@ -71,7 +69,6 @@ for epoch in range(1, args.epochs + 1):
     model.train()
     losses = []
     for x, y, p in epoch_batches():
-        # six questions per frame, one per string, averaged into one loss
         frets = model(x)
         if args.plucks:
             frets, plucks = frets
@@ -90,12 +87,11 @@ for epoch in range(1, args.epochs + 1):
         best, waited = scores["tab_f1"], 0
         torch.save({"context": args.context, "window": args.window, "plucks": args.plucks,
                     "weights": model.state_dict()}, checkpoint)
-    elif best > 0:      # early on, networks answer "silent" everywhere (score 0): don't stop there
+    elif best > 0:
         waited += 1
         if waited >= args.patience:
             break
 
-# the test player is only used here, once, with the best validation model
 model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True)["weights"])
 scores = evaluate(lambda c: predict_clip(model, c, args.window), test)
 print("TEST", scores)

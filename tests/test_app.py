@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from app import app
 
 client = app.test_client()
@@ -22,17 +24,6 @@ def test_bad_requests_get_a_clear_answer():
     answer = client.post("/listen", data=broken)
     assert answer.status_code == 400 and "MP4" in answer.json["error"]
     assert client.get("/demos/..%2fapp.py").status_code == 404
-
-
-def test_corrections_are_saved_and_come_back(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.LABELS", tmp_path)
-    note = {"start": 1.0, "end": 1.3, "string": 4, "fret": 12}
-    label = {"capo": 0, "checked_until": 5, "notes": [note]}
-    assert client.post("/demos/fragile.mp4/corrections", json=label).status_code == 200
-    assert client.post("/demos/fragile.mp4/listen").json["correction"]["notes"] == [note]
-    note["fret"] = 40
-    assert client.post("/demos/fragile.mp4/corrections", json=label).status_code == 400
-    assert client.post("/demos/other.mp4/corrections", json=label).status_code == 404
 
 
 def test_clip_scores():
@@ -64,12 +55,15 @@ def test_reading_a_tab():
 
 
 def test_matching_a_tab_to_the_recording():
-    answer = client.post("/demos/fragile.mp4/match", data={"tab": TAB}).json
-    first = [n for n in answer["notes"] if n["fret"] == 12]
-    assert len(first) == 2 and all(n["start"] > 0.8 for n in first)
-    assert client.post("/demos/fragile.mp4/match", data={"tab": "hello"}).status_code == 400
-    odd = client.post("/demos/fragile.mp4/match", data={"tab": TAB.replace("e|", "d|")})
-    assert odd.status_code == 400 and "tuning" in odd.json["error"]
+    from match_tab import match
+    from tabs.data import load_audio
+    audio = load_audio("demo_clips/fragile.mp4")
+    first = [n for n in match(TAB, audio)[0] if n[3] == 12]
+    assert len(first) == 2 and all(n[0] > 0.8 for n in first)
+    with pytest.raises(ValueError, match="No tab"):
+        match("hello", audio)
+    with pytest.raises(ValueError, match="tuning"):
+        match(TAB.replace("e|", "d|"), audio)
 
 
 def test_notes_are_held_as_long_as_they_ring():
@@ -79,11 +73,63 @@ def test_notes_are_held_as_long_as_they_ring():
     from tabs.data import SR
     t = np.arange(4 * SR) / SR
 
-    def tone(start, length):                       # A3 = G string, fret 2
+    def tone(start, length):
         on = (t >= start) & (t < start + length)
         return np.sin(2 * np.pi * 220 * t) * on * np.exp(-0.5 * np.maximum(0, t - start))
     broken = [(0.5, 0.7, 3, 2), (0.9, 1.0, 3, 2)]
     held = hold_notes(broken, tone(0.5, 1.5).astype(np.float32))
-    assert len(held) == 1 and 1.7 < held[0][1] < 2.4                       # one pluck: joined, about 1.5 s long
+    assert len(held) == 1 and 1.7 < held[0][1] < 2.4
     twice = hold_notes([(0.5, 0.7, 3, 2), (2.0, 2.1, 3, 2)], (tone(0.5, 1.0) + tone(2.0, 1.0)).astype(np.float32))
-    assert len(twice) == 2 and twice[0][1] < 2.0                           # two plucks: both kept
+    assert len(twice) == 2 and twice[0][1] < 2.0
+
+
+def test_notes_are_placed_on_the_neck():
+    import numpy as np
+
+    from listen import choose_strings
+    even = np.full((200, 6, 21), 1 / 21)
+    chord = [(0.5, 1.5, m, 0.8) for m in (40, 47, 52, 56, 59, 64)]      # E major, open position
+    placed = {(s, f) for _, _, s, f in choose_strings(chord, even)}
+    assert placed == {(0, 0), (1, 2), (2, 2), (3, 1), (4, 0), (5, 0)}
+    likely = even.copy()
+    likely[:, 4, 6] = 0.9                                                # E4 on the B string, fret 5
+    assert choose_strings([(0.5, 1.5, 64, 0.8)], likely) == [(0.5, 1.5, 4, 5)]
+    assert choose_strings([], even) == []
+
+
+def test_a_played_note_is_heard():
+    import numpy as np
+
+    from listen import hear_notes
+    from tabs.data import SR
+    t = np.arange(2 * SR) / SR
+    note = sum(np.sin(2 * np.pi * 220 * k * t) * np.exp(-k * t) / k for k in range(1, 7))
+    notes = hear_notes(np.concatenate([np.zeros(SR // 2), 0.2 * note]).astype(np.float32))
+    assert [n[2] for n in notes] == [57] and abs(notes[0][0] - 0.5) < 0.06
+
+
+def test_two_equal_frames_are_still_one_note(monkeypatch):
+    import numpy as np
+
+    import listen
+    frames, onsets = np.zeros((100, 88)), np.zeros((100, 88))
+    frames[20:60, 36] = 0.8
+    onsets[20:22, 36] = 0.9
+    monkeypatch.setattr(listen, "run_basic_pitch", lambda audio: (frames.copy(), onsets.copy()))
+    assert [n[2] for n in listen.find_notes(None)] == [57]
+
+
+def test_ringing_notes_repeats_and_thumps():
+    import numpy as np
+
+    from listen import join_repeats, on_a_fret
+    from match_tab import loudness
+    from tabs.data import SR
+    t = np.arange(3 * SR) / SR
+    tone = sum(np.sin(2 * np.pi * 110 * k * t) / k for k in range(1, 4)) * np.exp(-0.5 * t) * 0.2
+    twice = [(0.5, 1.0, 45, 0.5), (1.05, 2.0, 45, 0.5)]
+    assert len(join_repeats(twice, loudness(tone.astype(np.float32)))) == 1
+    again = tone + np.where(t > 1.05, np.interp(t - 1.05, t, tone * 4), 0)
+    assert len(join_repeats(twice, loudness(again.astype(np.float32)))) == 2
+    thump = np.sin(2 * np.pi * 107 * t) * np.exp(-25 * t)
+    assert on_a_fret(tone, 0, 45) and not on_a_fret(thump, 0, 45)

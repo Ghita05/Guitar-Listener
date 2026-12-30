@@ -1,15 +1,15 @@
-"""Step 4: write the tab of any audio or video file."""
+"""Write the tab of any audio or video file."""
 import argparse
 
 import torch
 
+from listen import choose_strings, hear_notes
 from match_tab import hold_notes
 from tabs.data import FRAME_SEC, compute_features, has_guitar, load_audio, remove_capo
 from tabs.models import TabNet, predict_all
 
 
 def frames_to_notes(pred, min_frames=3):
-    """Join equal neighbouring frames into notes: (start, end, string, fret)."""
     notes = []
     for s in range(6):
         start = 0
@@ -22,7 +22,6 @@ def frames_to_notes(pred, min_frames=3):
 
 
 def notes_to_tab(notes, together=0.07, per_line=20):
-    """Text tab. Notes that start within 70 ms share a column."""
     columns = []
     for start, _, s, fret in notes:
         if not columns or start - columns[-1][0] > together or s in columns[-1][1]:
@@ -32,7 +31,7 @@ def notes_to_tab(notes, together=0.07, per_line=20):
     for i in range(0, len(columns), per_line):
         group = columns[i : i + per_line]
         lines.append(f"[{group[0][0]:.1f} s]")
-        for s in reversed(range(6)):                 # high e on top, like a real tab
+        for s in reversed(range(6)):
             lines.append("EADGBe"[s] + "|" + "".join(str(c.get(s, "")).ljust(3, "-") for _, c in group) + "|")
         lines.append("")
     return "\n".join(lines)
@@ -49,10 +48,6 @@ def load_models(files):
 
 
 def split_at_plucks(notes, plucks, threshold=0.5):
-    """A string that is plucked again while it rings becomes a new note.
-
-    Returns (notes, sure): `sure` holds the (start, string) of notes that begin with a pluck.
-    """
     result, sure = [], set()
     for start, end, string, fret in notes:
         a, b = round(start / FRAME_SEC), round(end / FRAME_SEC)
@@ -68,13 +63,15 @@ def split_at_plucks(notes, plucks, threshold=0.5):
     return sorted(result), sure
 
 
-def write_notes(path, models, capo=0):
-    """Audio or video file -> list of notes (start, end, string, fret) with their real length."""
+def write_notes(path, models, capo=0, pretrained=True):
     audio = load_audio(path)
     if not has_guitar(audio):
         return []
-    frets, plucks = predict_all(models, remove_capo(compute_features(audio), capo))
-    notes, sure = frames_to_notes(frets), set()
+    chances, plucks = predict_all(models, remove_capo(compute_features(audio), capo))
+    if pretrained:
+        notes = choose_strings(hear_notes(audio, capo), chances, capo)
+        return hold_notes(notes, audio, capo, {(n[0], n[2]) for n in notes})
+    notes, sure = frames_to_notes(chances.argmax(-1)), set()
     if plucks is not None:
         notes, sure = split_at_plucks(notes, plucks)
     return hold_notes(notes, audio, capo, sure)

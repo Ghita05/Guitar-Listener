@@ -1,7 +1,4 @@
-"""Small synthetic dataset in GuitarSet's format, to test the code without the download.
-
-Scores on it say nothing about real guitars.
-"""
+"""Small synthetic dataset in GuitarSet's format, to test the code without the download."""
 import json
 import sys
 from pathlib import Path

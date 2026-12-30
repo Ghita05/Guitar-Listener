@@ -1,4 +1,4 @@
-"""Step 1: turn GuitarSet into features and labels (do this once)."""
+"""Turn GuitarSet into features and labels."""
 import argparse
 from pathlib import Path
 

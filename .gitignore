@@ -1,17 +1,17 @@
-# data and trained models stay out of git
 data/
 features*/
 runs/
 clips/
-*.wav
-*.mp4
-*.m4a
-*.pt
-__pycache__/
-.ipynb_checkpoints/
-.pytest_cache/
-.venv/
 guitar_clips/
+*.zip
+*.wav
+*.m4a
+*.mp4
 !demo_clips/*.mp4
+*.pt
 !models/*.pt
 !models/augmented/*.pt
+.venv/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/

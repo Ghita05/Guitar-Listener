@@ -1,33 +1,31 @@
-// A small synthesised guitar. Each note is a "plucked string" (Karplus-Strong):
-// a short burst of noise runs around a loop. The loop's length sets the pitch,
-// and each lap loses a little brightness and energy, like a real string.
+// Karplus-Strong: a burst of noise runs around a loop and fades like a plucked string
+const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];
 
-const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];    // MIDI notes of E A D G B e
-
-function pluckedString(midi, sampleRate, seconds = 5) {
+function pluckedString(midi, sampleRate, seconds = 10) {
   const pitch = 440 * 2 ** ((midi - 69) / 12);
   const period = sampleRate / pitch;
-  // averaging two samples delays the loop by half a sample; the allpass filter adds the fraction left
-  let length = Math.floor(period - 0.5);
-  let rest = period - 0.5 - length;
+  const damping = Math.max(0.06, 0.5 - (midi - 40) * 0.016);
+
+  let length = Math.floor(period - damping);
+  let rest = period - damping - length;
   if (rest < 0.1) { length -= 1; rest += 1; }
   const tune = (1 - rest) / (1 + rest);
-  const loss = 0.001 ** (1 / (pitch * Math.max(1.2, 5 - (midi - 40) * 0.09)));
+  const loss = 0.001 ** (1 / (pitch * Math.max(7, 14 - (midi - 40) * 0.2)));
 
   const loop = new Float32Array(length);
   let soft = 0;
-  for (let i = 0; i < length; i++) {              // a fingertip: noise with less treble
+  for (let i = 0; i < length; i++) {
     soft += 0.45 * (Math.random() * 2 - 1 - soft);
     loop[i] = soft;
   }
-  const pluckAt = Math.floor(length * 0.18);      // plucked near the sound hole
+  const pluckAt = Math.floor(length * 0.18);
   const burst = loop.map((v, i) => v - 0.8 * loop[(i - pluckAt + length) % length]);
 
   const out = new Float32Array(Math.floor(sampleRate * seconds));
   let last = 0, x1 = 0, y1 = 0, energy = 0;
   for (let n = 0, i = 0; n < out.length; n++, i = (i + 1) % length) {
     const now = burst[i];
-    const average = 0.5 * (now + last) * loss;
+    const average = ((1 - damping) * now + damping * last) * loss;
     last = now;
     const y = tune * average + x1 - tune * y1;
     x1 = average; y1 = y;
@@ -35,20 +33,20 @@ function pluckedString(midi, sampleRate, seconds = 5) {
     out[n] = now;
     if (n < sampleRate * 0.2) energy += now * now;
   }
-  const level = 0.16 / Math.sqrt(energy / (sampleRate * 0.2) + 1e-9);     // same loudness for all notes
+  const level = 0.16 / Math.sqrt(energy / (sampleRate * 0.2) + 1e-9);
   return out.map((v) => v * level);
 }
 
 class Guitar {
   constructor() {
     this.buffers = new Map();
-    this.ringing = new Map();                     // string -> the note sounding on it
+    this.ringing = new Map();
   }
 
-  start() {                                       // browsers only allow sound after a click
+  start() {
     if (!this.audio) {
       this.audio = new AudioContext();
-      const body = [[105, 5], [210, 4]].map(([frequency, gain]) =>    // the resonance of the wooden box
+      const body = [[105, 5], [210, 4]].map(([frequency, gain]) =>
         new BiquadFilterNode(this.audio, { type: "peaking", frequency, gain, Q: 1.2 }));
       const limit = new DynamicsCompressorNode(this.audio, { threshold: -10, ratio: 8 });
       this.input = body[0];
@@ -64,7 +62,7 @@ class Guitar {
       buffer.copyToChannel(samples, 0);
       this.buffers.set(midi, buffer);
     }
-    this.damp(string, when);                      // one string, one note at a time
+    this.damp(string, when);
     const source = new AudioBufferSourceNode(this.audio, { buffer: this.buffers.get(midi) });
     const volume = new GainNode(this.audio, { gain: 1 });
     source.connect(volume).connect(this.input);

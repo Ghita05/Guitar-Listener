@@ -1,137 +1,137 @@
-# Guitar Tab Listener
+# Guitar Listener
 
-Give it a recording of a guitar, and it writes the tab: which **string** and which **fret**, not only which note.
+Open a guitar recording and get its tab: which **string** and which **fret**, not only which note.
 
-> **Status: proof of concept.** Trained and tested on GuitarSet. Phone recordings are still harder for it; that is the current work.
+![The app showing a recording and its tab](docs/app.png)
 
-## Try the app
+## Run the app
 
-The trained models are included, so you don't need to train anything (needs Python and ffmpeg):
+The trained models are included. You need Python and [ffmpeg](https://ffmpeg.org).
 
 ```bash
 pip install -r requirements.txt
-python app.py          # then open http://127.0.0.1:5000
+python app.py
 ```
 
-Open a clip, hear what was played, then hear what the network wrote, played by a synthesised guitar (Karplus-Strong). Everything runs on your computer.
+Then open http://127.0.0.1:5000. Choose a recording or an example, press play, and switch between the recording and what the model heard. Nothing leaves your computer.
 
-By ear you can check the **notes**, but not the **strings**: the same pitch sounds the same on every string here. Use the tab and the fretboard for that.
+Without the page: `python predict.py clip.mp4 --model models/augmented/*.pt --capo 0`
 
 ## The problem
 
-The same note exists in several places on a guitar. The open high E is also fret 5 on the B string and fret 9 on the G string. The pitch is identical, so the sound alone gives only small clues.
+The same note exists in several places on a guitar. The open high E is also fret 5 on the B string and fret 9 on the G string. The pitch is identical, so a fraction of a second of sound is rarely enough to tell them apart.
 
-A CNN that looks at a fraction of a second can find the right note and still keep changing its mind about the string. This project asks:
-
-> **Does letting the model see the notes before and after (a Transformer) make the tab more accurate and more stable?**
+**Does it help if the network also hears the notes before and after?**
 
 ## How it works
 
 ```
-audio or video -> spectrogram -> CNN -> dense layer -> [Transformer] -> 6 answers per frame -> tab
+recording -> Basic Pitch (pretrained)     -> which notes, and when -+
+recording -> CNN + Transformer (trained)  -> which string is likely -+-> best path -> tab
 ```
 
-Every 23 ms, the model answers one question per string: silent, open, or which fret (1 to 19)?
-
-| Model | What it sees |
-|---|---|
-| Logistic regression, random forest | one frame |
-| CNN + dense layer | about 0.16 s |
-| CNN + dense layer + Transformer | 4.6 s |
-
-| Control: the same Transformer, but each frame only sees itself | about 0.16 s |
-
-The last three share the same CNN. The control has exactly as many parameters as the Transformer version, so it shows whether a gain comes from the context or only from a bigger network ([`notebooks/train_control.ipynb`](notebooks/train_control.ipynb)).
-
-## Run it
-
-The easiest way is [`notebooks/train_on_colab.ipynb`](notebooks/train_on_colab.ipynb) with a free GPU. Locally (needs Python and ffmpeg):
-
-```bash
-pip install -r requirements.txt
-python -m pytest                              # check the code
-
-# put GuitarSet's annotation/ and audio_mono-mic/ in data/, then:
-python prepare.py
-python train_baseline.py
-python train.py --context none
-python train.py --context alone          # the control
-python train.py --context transformer
-python predict.py my_clip.mp4 --model runs/cnn_transformer_p*.pt        # several models vote
-python make_demo.py my_clip.mp4 --model runs/cnn_transformer_p*.pt      # video with a scrolling tab
-```
-
-To try it without the 700 MB download:
-
-```bash
-python tests/make_fake_guitarset.py data/fake
-python prepare.py --audio data/fake/audio_mono-mic --annotations data/fake/annotation --out features_fake
-python train.py --features features_fake --batch 4
-```
-
-## How it is evaluated
-
-The test guitarist is never used in training. Three scores:
-
-- **note_f1**: is the note right, on any string?
-- **tab_f1**: are the string *and* fret right?
-- **string_jumps**: how often a ringing note hops to another string (lower is better)
+1. [Basic Pitch](https://github.com/spotify/basic-pitch), a small pretrained network from Spotify, finds the notes. It has heard many instruments and recordings, so it copes better with a phone than a network trained only on GuitarSet. Around it, the app corrects the tuning, joins repeats of a string that is only still ringing, and drops the thump of the guitar's body.
+2. For our own network, the sound becomes a spectrogram (CQT): 144 pitches, two per semitone, every 23 ms. A capo shifts it down.
+3. The CNN recognises patterns in about 0.16 s of sound.
+4. The Transformer compares each moment with the 4.6 s around it.
+5. For each string, the network gives a chance to silent, open and frets 1 to 19. Six trained networks vote.
+6. Dynamic programming places every note on the neck: likely strings, reachable chords, and a hand that moves little.
+7. Each note is held for as long as its pitch rings in the recording.
+8. The page plays the notes with a synthesised string (Karplus-Strong).
 
 ## Results
 
-Mean ± standard deviation over the six guitarists. Each one is tested by a model that never heard them.
+### Our own network
 
-| Model | note_f1 | tab_f1 | string_jumps |
+Trained on [GuitarSet](https://zenodo.org/record/3371780): 360 recordings, six guitarists. Each guitarist is tested by a model that never heard them. Mean ± standard deviation over the six:
+
+| Model | Right note (`note_f1`) | Right string and fret (`tab_f1`) | String changes during a note (`string_jumps`) |
 |---|---|---|---|
-| Random forest | 0.564 ± 0.056 | 0.464 ± 0.060 | 0.014 ± 0.004 |
-| Logistic regression | 0.698 ± 0.038 | 0.577 ± 0.039 | 0.047 ± 0.009 |
-| CNN | 0.798 ± 0.030 | 0.691 ± 0.050 | 0.019 ± 0.005 |
-| **CNN + Transformer** | **0.830 ± 0.025** | **0.739 ± 0.039** | **0.008 ± 0.003** |
-| CNN + Transformer, trained with augmentation | 0.833 ± 0.023 | 0.738 ± 0.045 | 0.008 ± 0.002 |
-| CNN + Transformer + plucks | 0.824 ± 0.024 | 0.729 ± 0.041 | 0.011 ± 0.002 |
-| CNN + Transformer + plucks + high frets | 0.823 ± 0.020 | 0.732 ± 0.037 | 0.012 ± 0.001 |
-| CNN + Transformer + plucks + augmentation | 0.823 ± 0.028 | 0.735 ± 0.048 | 0.009 ± 0.002 |
+| Random forest | 0.564 ± 0.056 | 0.464 ± 0.060 | 0.014 |
+| Logistic regression | 0.698 ± 0.038 | 0.577 ± 0.039 | 0.047 |
+| CNN | 0.798 ± 0.030 | 0.691 ± 0.050 | 0.019 |
+| Control: same size as the Transformer, no context | 0.819 ± 0.021 | 0.703 ± 0.040 | 0.022 |
+| **CNN + Transformer** | **0.830 ± 0.025** | **0.739 ± 0.039** | **0.008** |
 
-The Transformer is better than the CNN alone for **all six guitarists** (tab_f1: +0.02 to +0.09). It also has about twice as many parameters, so part of the gain could come from its size. The scores for each guitarist are in `results/`.
+The Transformer version has twice as many parameters as the CNN. The control has exactly the same number, but each moment only sees itself. Of the 0.048 gained in `tab_f1`, 0.012 comes from the size and **0.036 from the context**. The Transformer beats the control for all six guitarists.
 
-Augmentation (random tone and noise during training) makes no real difference on GuitarSet's clean studio sound. Its purpose is phone recordings, so it has to be judged on those: see below.
+### On my own phone recordings
+
+`demo_clips/` holds six videos of me playing, never used for training. Three have a correct tab in `labels/` (165 notes).
+
+| | `note_f1` | `tab_f1` |
+|---|---|---|
+| Our network alone | 0.549 | 0.414 |
+| **Basic Pitch for the notes, our network for the strings (used by the app)** | **0.726** | **0.414** |
+
+The notes improve a lot, the strings not on average: a note in the wrong place on the neck still sounds right. Basic Pitch was itself trained on part of GuitarSet, so it is only compared on my clips.
+
+How the training of our network changes its score when it works alone:
+
+| Training | GuitarSet: note starts | My clips: `note_f1` | My clips: `tab_f1` |
+|---|---|---|---|
+| Clean sound | 0.550 | 0.503 | 0.326 |
+| **Random tone and noise (used by the app for the strings)** | 0.544 | **0.549** | **0.414** |
+| Plucks | 0.635 | 0.484 | 0.292 |
+| Plucks + high frets | 0.638 | 0.408 | 0.226 |
+| Plucks + random tone and noise | **0.644** | 0.453 | 0.332 |
+
+A note start may be 0.05 s off on GuitarSet and 0.15 s on my clips, so the columns can't be compared with each other. With three clips, small differences prove nothing.
+
+All scores and charts are in [`training.ipynb`](training.ipynb).
 
 ## Limits
 
-- Silence and plain noise give no notes (`has_guitar`), but another instrument or a voice is not: the network will still try to write a tab for it.
-- The six strings answer separately, so one note can be written on two strings at once. `score_guitarset.py --no-doubles` tests a rule against that. On my clips it helps some trainings and hurts others, so the app doesn't use it.
-- It assumes standard tuning. With a capo, use `predict.py --capo 3`: frets are then counted from the capo.
-- GuitarSet is acoustic guitar only, so electric guitar is harder.
-- All six guitarists play the same 30 lead sheets. The test player is new, but the songs are not.
-- The network decides again every 23 ms, so a long note can come out in pieces. `hold_notes` joins the pieces and measures in the sound how long the note rings. It doesn't change which notes the network heard.
-- Without `--plucks`, the network never learns when a string is plucked again, so a chord strummed again while it rings looks like one long chord. `notebooks/train_plucks.ipynb` trains it to answer that too.
+- Phone recordings are much harder than studio sound.
+- It was trained on acoustic guitar in standard tuning. Voices and other instruments confuse it.
+- The string is often a guess: the right note can be written in another place on the neck.
+- In strummed chords, some of the inner strings are missed.
+- The six guitarists of GuitarSet play the same 30 pieces: the test player is new, the music isn't.
 
-## Demo clips
+## Computing needs
 
-`demo_clips/` holds six short videos of me playing, listed in `clips.csv`. They are **never used for training**: they test the model on a new player, guitar and phone microphone. To score them, I add the correct tab in the app (**Add the correct tab**): paste the tab I play from, and `match_tab.py` lines it up with the recording. It uses no neural network, so it doesn't favour any model. Only the matched notes are saved in `labels/`, never the pasted text. Then:
+| | |
+|---|---|
+| Size | CNN: 220,000 parameters. CNN + Transformer: 485,000 (2 MB) |
+| Training | about 5 minutes per model on a T4 GPU |
+| Use | no GPU needed: about 2 s for a 27 s clip, on 2 CPU cores |
+
+## Risks
+
+- **Wrong tabs look as convincing as right ones.** The app shows no confidence, so check the result by ear and by hand.
+- **Copyright.** A tab of a song someone else wrote may need permission before you publish it.
+- **Privacy.** Uploaded recordings are deleted right after they are read.
+- **Bias.** Six guitarists and one style of recording don't represent every player, guitar or genre.
+
+## Train it again
+
+Open [`training.ipynb`](training.ipynb) on Kaggle or Colab with a T4 GPU and set `TRAIN = True`. One model at a time:
 
 ```bash
-python score_clips.py --model models/*.pt              # trained on clean sound
-python score_clips.py --model models/augmented/*.pt    # trained with augmentation (used by the app)
+python prepare.py                           # needs GuitarSet in data/annotation and data/audio_mono-mic
+python train_baseline.py --test-player 0
+python train.py --context transformer --test-player 0
 ```
 
-### Which training is best?
+`--context` is `none` (CNN), `alone` (control) or `transformer`. Add `--augment`, `--plucks` or `--move` for the other versions.
 
-| Training | GuitarSet: right start, string and fret | My clips: right note | My clips: right string and fret |
-|---|---|---|---|
-| Clean sound | 0.550 | 0.503 | 0.326 |
-| **Augmentation (used by the app)** | 0.544 | **0.549** | **0.414** |
-| Plucks | 0.635 | 0.484 | 0.292 |
-| Plucks + high frets | 0.638 | 0.408 | 0.226 |
-| Plucks + augmentation | **0.644** | 0.453 | 0.332 |
+To add a correct tab for a clip: `python match_tab.py demo_clips/clip.mp4 tab.txt --capo 0`. It finds each written note in the recording without using the network, so the comparison is fair.
 
-Learning when a string is plucked clearly helps on GuitarSet, but not on average on my phone clips. There it helps the strummed song and hurts the fingerpicked ones, where it hears extra plucks. With only three clips (165 notes), these differences are indications, not proof. The first column allows 0.05 s of error, the others 0.15 s, so they can't be compared with each other.
+Tests: `python -m pytest`
+
+## Files
+
+| | |
+|---|---|
+| `app.py`, `web/` | the app |
+| `predict.py` | recording to tab |
+| `listen.py` | finding the notes and placing them on the neck |
+| `match_tab.py` | correct tab to recording, and how long notes ring |
+| `tabs/` | spectrograms, networks, scores |
+| `prepare.py`, `train_baseline.py`, `train.py` | training |
+| `score_guitarset.py`, `score_clips.py` | scoring |
+| `results/` | the scores of every model |
 
 ## Credits
 
-- Data: [GuitarSet](https://zenodo.org/record/3371780) (Xi et al., ISMIR 2018), CC BY 4.0
-- One answer per string from a CNN on a CQT spectrogram: TabCNN (Wiggins & Kim, ISMIR 2019). This is a new, smaller implementation of that idea, not their code.
-
-## Extra
-
-`tools/find_guitar_clips.py` finds the guitar videos in a folder (it also needs `pip install transformers torchaudio`).
+Basic Pitch: Bittner et al., ICASSP 2022, Apache 2.0 (`models/basic_pitch/LICENSE`). Data: GuitarSet (Xi et al., ISMIR 2018), CC BY 4.0. The idea of one answer per string from a CNN comes from TabCNN (Wiggins & Kim, ISMIR 2019); the code here is new. Font: Cabin (`web/FONT_LICENSE`).

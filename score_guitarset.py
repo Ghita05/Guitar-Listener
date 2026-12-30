@@ -1,9 +1,4 @@
-"""How many notes START at the right time, on the right string and fret? (GuitarSet)
-
-The frame scores in train.py don't notice a missing re-pluck. This score does.
-Each model is tested on the guitarist it never heard (the number in its file name).
-    python score_guitarset.py --model models/*.pt runs/*.pt
-"""
+"""Score the note starts on GuitarSet."""
 import argparse
 import re
 from collections import defaultdict
@@ -34,15 +29,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, nargs="+")
     parser.add_argument("--features", default="features")
-    parser.add_argument("--no-doubles", action="store_true", help="never write one pitch on two strings at once")
     args = parser.parse_args()
     clips, table = load_features(args.features), defaultdict(list)
     for file in map(Path, args.model):
         name, player = re.fullmatch(r"(.+)_p(\d)", file.stem).groups()
         models, total = load_models([file]), np.zeros(3)
         for clip in (c for c in clips if c["player"] == int(player)):
-            frets, plucks = predict_all(models, clip["x"], no_doubles=args.no_doubles)
-            notes = frames_to_notes(frets)
+            chances, plucks = predict_all(models, clip["x"])
+            notes = frames_to_notes(chances.argmax(-1))
             if plucks is not None:
                 notes, _ = split_at_plucks(notes, plucks)
             real, _ = split_at_plucks(frames_to_notes(clip["y"], min_frames=1), clip["plucks"])

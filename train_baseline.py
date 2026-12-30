@@ -1,4 +1,4 @@
-"""Step 2: classic machine learning. Each frame is judged alone."""
+"""Train the classic machine learning models."""
 import argparse
 import json
 from pathlib import Path
@@ -27,10 +27,8 @@ keep = np.random.default_rng(42).permutation(len(x))[: args.max_frames]
 x, y = x[keep], y[keep]
 
 models = {
-    # one classifier per string
     "logistic_regression": make_pipeline(
         StandardScaler(), MultiOutputClassifier(LogisticRegression(C=0.01, max_iter=1000))),
-    # one forest that predicts the 6 strings together
     "random_forest": RandomForestClassifier(100, min_samples_leaf=3, n_jobs=-1, random_state=42),
 }
 Path(args.out).mkdir(parents=True, exist_ok=True)

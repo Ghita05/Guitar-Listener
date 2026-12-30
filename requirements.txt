@@ -2,7 +2,8 @@ numpy
 librosa
 scikit-learn
 torch
-pytest
-opencv-python-headless
-pillow
+onnxruntime
 flask
+pytest
+pandas
+matplotlib

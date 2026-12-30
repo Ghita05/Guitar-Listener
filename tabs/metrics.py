@@ -9,12 +9,10 @@ def _f1(hits, predicted, actual):
 
 
 def count(pred, true):
-    """Raw counts for one clip, so clips can be summed before computing scores."""
     tab_hits = ((pred == true) & (true > 0)).sum()
     note_hits = n_pred_notes = n_true_notes = jumps = stays = 0
     previous = {}
     for p, t in zip(pred, true):
-        # pitch -> string (if one pitch is on two strings, the higher string is kept)
         p_notes = {OPEN_STRINGS[s] + p[s] - 1: s for s in range(6) if p[s]}
         t_notes = {OPEN_STRINGS[s] + t[s] - 1 for s in range(6) if t[s]}
         note_hits += len(p_notes.keys() & t_notes)
@@ -31,9 +29,8 @@ def count(pred, true):
 def summarise(counts):
     c = np.sum(counts, axis=0)
     return {
-        "note_f1": round(float(_f1(*c[3:6])), 4),      # right note, any string
-        "tab_f1": round(float(_f1(*c[0:3])), 4),       # right note AND right string/fret
-        # how often a ringing note hops to another string between two frames
+        "note_f1": round(float(_f1(*c[3:6])), 4),
+        "tab_f1": round(float(_f1(*c[0:3])), 4),
         "string_jumps": round(float(c[6] / c[7]), 4) if c[7] else 0.0,
     }
 

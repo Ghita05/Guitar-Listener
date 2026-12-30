@@ -1,10 +1,4 @@
-"""Step 6: score models on my own playing, using the tabs I corrected in the app.
-
-    python score_clips.py --model models/*.pt
-    python score_clips.py --model models/augmented/*.pt
-
-A predicted note counts as right if it starts within 0.15 s of a real one.
-"""
+"""Score models on the clips in demo_clips/, using the correct tabs in labels/."""
 import argparse
 import json
 from pathlib import Path
@@ -16,7 +10,6 @@ TOLERANCE = 0.15
 
 
 def matches(predicted, real, key):
-    """Pair each real note with the closest unused prediction that has the same key."""
     free, hits = list(predicted), 0
     for note in sorted(real):
         near = [p for p in free if key(p) == key(note) and abs(p[0] - note[0]) <= TOLERANCE]
@@ -27,7 +20,6 @@ def matches(predicted, real, key):
 
 
 def score(predicted, real):
-    """Notes are (start, end, string, fret). Returns the two F1 scores."""
     total = len(predicted) + len(real)
     pitch = lambda n: OPEN_STRINGS[n[2]] + n[3]
     place = lambda n: (n[2], n[3])
@@ -40,18 +32,19 @@ if __name__ == "__main__":
     parser.add_argument("--model", required=True, nargs="+")
     parser.add_argument("--labels", default="labels")
     parser.add_argument("--clips", default="demo_clips")
+    parser.add_argument("--alone", action="store_true", help="our network only, without the pretrained one")
     args = parser.parse_args()
     files = sorted(Path(args.labels).glob("*.json"))
     if not files:
-        raise SystemExit("No corrected tabs yet. Open the app, correct a clip and save it.")
+        raise SystemExit("No correct tabs in labels/. Make one with match_tab.py.")
     models, all_scores = load_models(args.model), []
     print(f"{'clip':24s} notes  note_f1  tab_f1")
     for file in files:
         label = json.loads(file.read_text())
-        start = label.get("checked_from", 0)          # only score the part that the correct tab covers
+        start = label.get("checked_from", 0)
         real = [(n["start"], n["end"], n["string"], n["fret"]) for n in label["notes"]
                 if start <= n["start"] < label["checked_until"]]
-        predicted = [n for n in write_notes(Path(args.clips) / f"{file.stem}.mp4", models, label["capo"])
+        predicted = [n for n in write_notes(Path(args.clips) / f"{file.stem}.mp4", models, label["capo"], not args.alone)
                      if start <= n[0] < label["checked_until"]]
         s = score(predicted, real)
         all_scores.append(s)

@@ -8,90 +8,47 @@
 <link rel="stylesheet" href="/web/style.css">
 </head>
 <body>
-<header>
-  <div>
-    <h1>Guitar Listener</h1>
-    <p>Give it a clip, then compare what you played with what the network heard.</p>
-  </div>
-  <form id="open">
-    <label class="field">Example
-      <select id="demo"><option value="">Choose one</option></select>
-    </label>
-    <label class="field">Capo
-      <select id="capo"></select>
-    </label>
-    <label class="button" id="pick">Open a clip
+
+<main id="start">
+  <h1>Guitar Listener</h1>
+  <p class="lead">Open a guitar recording and get its tab.</p>
+  <div class="open">
+    <label class="button">Choose a recording
       <input type="file" id="file" accept="video/*,audio/*">
     </label>
-  </form>
-</header>
-
-<main>
-  <section class="stage">
-    <div class="screen">
-      <video id="video" playsinline></video>
-      <p id="blank">Open a clip or choose an example.</p>
-    </div>
-    <div class="sheet">
-      <h2 id="title">No clip yet</h2>
-      <p id="status" role="status">Short clips of guitar alone work best.</p>
-      <div class="paper">
-        <canvas id="tab" role="img" aria-label="Scrolling guitar tab"></canvas>
-        <p id="which" class="model">The model's tab</p>
-        <div id="pop" hidden>
-          <label>Fret <input type="number" id="fret" min="0" max="19"></label>
-          <button type="button" id="remove">Delete</button>
-          <button type="button" id="done">Done</button>
-        </div>
-      </div>
-      <div class="row">
-        <button type="button" class="quiet" id="save" disabled>Save tab as text</button>
-        <button type="button" class="quiet" id="fix" aria-expanded="false" disabled>Add the correct tab</button>
-      </div>
-    </div>
-  </section>
-
-  <section id="fixarea" aria-label="Correct tab" hidden>
-    <label for="mytab">Paste the tab you play from. A whole song is fine: the app finds the part you recorded.</label>
-    <textarea id="mytab" rows="7" spellcheck="false" placeholder="e|-----------------|
-B|---12-----10-----|
-G|-----------------|
-D|---12--10--------|
-A|-----------------|
-E|---0-------------|"></textarea>
-    <div class="row">
-      <button type="button" id="match">Match to my recording</button>
-      <button type="button" id="savefile" hidden>Save as a file</button>
-      <span id="saved" role="status"></span>
-    </div>
-    <p id="matched" role="status"></p>
-    <p class="hint">Click a number in the tab above to change or delete it. Double-click a string to add a note.</p>
-  </section>
-
-  <canvas id="neck" role="img" aria-label="Guitar neck showing the notes the model hears now"></canvas>
-
-  <section class="transport" aria-label="Playback">
-    <button type="button" id="play" disabled>Play</button>
-    <button type="button" id="compare" disabled>Play original, then model</button>
-    <div class="seek">
-      <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Position" disabled>
-      <output id="clock">0:00 / 0:00</output>
-    </div>
-    <fieldset id="voice">
-      <legend>What you hear</legend>
-      <label class="original"><input type="radio" name="voice" value="original" checked><span>Original</span></label>
-      <label class="model"><input type="radio" name="voice" value="model"><span>Model</span></label>
-      <label class="correct"><input type="radio" name="voice" value="correct" id="voicecorrect" disabled><span>Correct</span></label>
-      <label class="both"><input type="radio" name="voice" value="both"><span>Both</span></label>
-    </fieldset>
-    <label class="field">Speed
-      <select id="speed"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1" selected>100%</option></select>
-    </label>
-  </section>
-  <p class="note">The model writes notes, not loudness, so its version plays every note equally loud.</p>
+    <label class="capo">Capo <select id="capo"></select></label>
+  </div>
+  <p id="problem" role="alert"></p>
+  <h2>Or try one of these</h2>
+  <div id="demos"></div>
 </main>
+
+<main id="result" hidden>
+  <div class="screen"><video id="video" playsinline></video></div>
+  <div class="side">
+    <button type="button" id="back">Back</button>
+    <h1 id="title" tabindex="-1"></h1>
+    <p id="status" role="status"></p>
+    <canvas id="tab" role="img" aria-label="Scrolling guitar tab"></canvas>
+    <div class="player">
+      <button type="button" id="play" aria-label="Play">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="icon" d="M7 4l13 8-13 8z"/></svg>
+      </button>
+      <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Position">
+      <output id="clock"></output>
+    </div>
+    <div class="bottom">
+      <fieldset id="voice">
+        <legend>Listen to</legend>
+        <label><input type="radio" name="voice" value="recording" checked><span>The recording</span></label>
+        <label><input type="radio" name="voice" value="model"><span>What the model heard</span></label>
+      </fieldset>
+      <button type="button" id="save">Download tab</button>
+    </div>
+  </div>
+</main>
+
 <script src="/web/guitar.js"></script>
 <script src="/web/app.js"></script>
-<script src="/web/correct.js"></script>
 </body>
 </html>
