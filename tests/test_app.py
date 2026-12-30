@@ -74,6 +74,7 @@ def test_matching_a_tab_to_the_recording():
 
 def test_notes_are_held_as_long_as_they_ring():
     import numpy as np
+
     from match_tab import hold_notes
     from tabs.data import SR
     t = np.arange(4 * SR) / SR

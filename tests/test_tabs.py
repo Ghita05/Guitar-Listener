@@ -5,9 +5,19 @@ import pytest
 import torch
 
 from predict import frames_to_notes, notes_to_tab
-from tabs.data import N_BINS, SR, augment, compute_features, move_up_the_neck, read_labels, remove_capo, split_by_player
+from tabs.data import (
+    N_BINS,
+    SR,
+    augment,
+    compute_features,
+    has_guitar,
+    move_up_the_neck,
+    read_labels,
+    remove_capo,
+    split_by_player,
+)
 from tabs.metrics import count, summarise
-from tabs.models import TabNet, predict_clip
+from tabs.models import TabNet, one_string_per_pitch, predict_clip
 
 
 def test_labels_put_the_note_on_the_right_string(tmp_path):
@@ -43,7 +53,7 @@ def test_players_are_never_shared():
     assert sets == [{1, 2, 3, 4}, {0}, {5}]
 
 
-@pytest.mark.parametrize("context", ["none", "transformer"])
+@pytest.mark.parametrize("context", ["none", "alone", "transformer"])
 @pytest.mark.parametrize("frames", [30, 200, 431])
 def test_every_frame_gets_a_prediction(context, frames):
     model = TabNet(context)
@@ -116,3 +126,32 @@ def test_model_with_plucks_answers_both_questions():
     frets, plucks = predict_all(TabNet("transformer", plucks=True), x)
     assert frets.shape == plucks.shape == (250, 6) and 0 <= plucks.min() <= plucks.max() <= 1
     assert predict_all(TabNet("transformer"), x)[1] is None
+
+
+def test_control_network_has_the_same_size_but_no_context():
+    alone, transformer = TabNet("alone").eval(), TabNet("transformer").eval()
+    size = lambda model: sum(p.numel() for p in model.parameters())
+    assert size(alone) == size(transformer)
+    x = torch.rand(1, 100, N_BINS)
+    changed = x.clone()
+    changed[:, 50:] = torch.rand(1, 50, N_BINS)
+    with torch.no_grad():       # frame 20 is too far from frame 50 for the CNN to notice
+        assert torch.allclose(alone(x)[0, 20], alone(changed)[0, 20], atol=1e-5)
+        assert not torch.allclose(transformer(x)[0, 20], transformer(changed)[0, 20], atol=1e-5)
+
+
+def test_one_pitch_is_written_on_one_string():
+    chances = torch.zeros(1, 6, 21)
+    chances[0, :4, 0] = 1                              # the four low strings are silent
+    chances[0, 4, 6], chances[0, 5, 1] = 0.6, 0.9      # E4 on fret 5 of B, and on the open high e
+    assert one_string_per_pitch(chances).tolist() == [[0, 0, 0, 0, 0, 1]]
+    chances[0, 5, 1], chances[0, 5, 4] = 0, 0.9        # another pitch: both stay
+    assert one_string_per_pitch(chances).tolist() == [[0, 0, 0, 0, 6, 4]]
+
+
+def test_silence_and_noise_are_not_a_guitar():
+    noise = np.random.default_rng(0).normal(0, 0.1, 3 * SR).astype(np.float32)
+    note = (0.3 * np.sin(2 * np.pi * 220 * np.arange(3 * SR) / SR)).astype(np.float32)
+    assert not has_guitar(np.zeros(3 * SR, dtype=np.float32))
+    assert not has_guitar(noise)
+    assert has_guitar(note + 0.01 * noise)

@@ -4,7 +4,7 @@ import argparse
 import torch
 
 from match_tab import hold_notes
-from tabs.data import FRAME_SEC, compute_features, load_audio, remove_capo
+from tabs.data import FRAME_SEC, compute_features, has_guitar, load_audio, remove_capo
 from tabs.models import TabNet, predict_all
 
 
@@ -71,6 +71,8 @@ def split_at_plucks(notes, plucks, threshold=0.5):
 def write_notes(path, models, capo=0):
     """Audio or video file -> list of notes (start, end, string, fret) with their real length."""
     audio = load_audio(path)
+    if not has_guitar(audio):
+        return []
     frets, plucks = predict_all(models, remove_capo(compute_features(audio), capo))
     notes, sure = frames_to_notes(frets), set()
     if plucks is not None:

@@ -12,7 +12,7 @@ from tabs.metrics import evaluate
 from tabs.models import TabNet, predict_clip
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--context", choices=["none", "transformer"], default="none")
+parser.add_argument("--context", choices=["none", "alone", "transformer"], default="none")
 parser.add_argument("--features", default="features")
 parser.add_argument("--test-player", type=int, default=0)
 parser.add_argument("--epochs", type=int, default=40)
@@ -61,7 +61,7 @@ optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
 loss_fn = nn.CrossEntropyLoss()
 # plucks are rare (a few % of the frames), so each one counts five times
 pluck_loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(5.0, device=device))
-name = "cnn" if args.context == "none" else "cnn_transformer"
+name = {"none": "cnn", "alone": "cnn_alone", "transformer": "cnn_transformer"}[args.context]
 name += ("_aug" if args.augment else "") + ("_move" if args.move else "") + ("_plucks" if args.plucks else "")
 Path(args.out).mkdir(parents=True, exist_ok=True)
 checkpoint = Path(args.out) / f"{name}_p{args.test_player}.pt"

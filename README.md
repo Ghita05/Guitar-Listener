@@ -39,7 +39,9 @@ Every 23 ms, the model answers one question per string: silent, open, or which f
 | CNN + dense layer | about 0.16 s |
 | CNN + dense layer + Transformer | 4.6 s |
 
-The last two share the same CNN, so any difference comes from the Transformer.
+| Control: the same Transformer, but each frame only sees itself | about 0.16 s |
+
+The last three share the same CNN. The control has exactly as many parameters as the Transformer version, so it shows whether a gain comes from the context or only from a bigger network ([`notebooks/train_control.ipynb`](notebooks/train_control.ipynb)).
 
 ## Run it
 
@@ -53,6 +55,7 @@ python -m pytest                              # check the code
 python prepare.py
 python train_baseline.py
 python train.py --context none
+python train.py --context alone          # the control
 python train.py --context transformer
 python predict.py my_clip.mp4 --model runs/cnn_transformer_p*.pt        # several models vote
 python make_demo.py my_clip.mp4 --model runs/cnn_transformer_p*.pt      # video with a scrolling tab
@@ -95,6 +98,8 @@ Augmentation (random tone and noise during training) makes no real difference on
 
 ## Limits
 
+- Silence and plain noise give no notes (`has_guitar`), but another instrument or a voice is not: the network will still try to write a tab for it.
+- The six strings answer separately, so one note can be written on two strings at once. `score_guitarset.py --no-doubles` tests a rule against that. On my clips it helps some trainings and hurts others, so the app doesn't use it.
 - It assumes standard tuning. With a capo, use `predict.py --capo 3`: frets are then counted from the capo.
 - GuitarSet is acoustic guitar only, so electric guitar is harder.
 - All six guitarists play the same 30 lead sheets. The test player is new, but the songs are not.

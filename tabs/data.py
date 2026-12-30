@@ -34,6 +34,22 @@ def load_audio(path):
         return librosa.load(wav, sr=SR, mono=True)[0]
 
 
+def has_guitar(audio, limit=0.5):
+    """False for silence and plain noise.
+
+    The spectrogram is scaled to its loudest point, so without this check even silence
+    looks loud to the network. Flatness is geometric mean / mean over the pitches:
+    near 1 if all pitches are equally loud (noise), near 0 if a few stand out (notes).
+    My clips are between 0.09 and 0.16, noise is above 0.7.
+    """
+    if len(audio) < SR // 4 or np.abs(audio).max() < 1e-3:
+        return False
+    cqt = np.abs(librosa.cqt(audio, sr=SR, hop_length=HOP, n_bins=N_BINS, tuning=0.0,
+                             bins_per_octave=24, fmin=librosa.note_to_hz("C2"))) + 1e-6
+    loud = cqt[:, cqt.mean(0) >= np.median(cqt.mean(0))]          # ignore the pauses
+    return bool(np.median(np.exp(np.log(loud).mean(0)) / loud.mean(0)) < limit)
+
+
 def compute_features(audio):
     """Spectrogram of shape (frames, 144), scaled to 0..1."""
     # tuning=None: librosa measures how far the guitar is from concert pitch and corrects it

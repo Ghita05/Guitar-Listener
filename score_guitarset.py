@@ -34,13 +34,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, nargs="+")
     parser.add_argument("--features", default="features")
+    parser.add_argument("--no-doubles", action="store_true", help="never write one pitch on two strings at once")
     args = parser.parse_args()
     clips, table = load_features(args.features), defaultdict(list)
     for file in map(Path, args.model):
         name, player = re.fullmatch(r"(.+)_p(\d)", file.stem).groups()
         models, total = load_models([file]), np.zeros(3)
         for clip in (c for c in clips if c["player"] == int(player)):
-            frets, plucks = predict_all(models, clip["x"])
+            frets, plucks = predict_all(models, clip["x"], no_doubles=args.no_doubles)
             notes = frames_to_notes(frets)
             if plucks is not None:
                 notes, _ = split_at_plucks(notes, plucks)

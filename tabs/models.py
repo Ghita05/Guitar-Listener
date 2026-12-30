@@ -1,10 +1,10 @@
-"""The two networks we compare. They share the same CNN; only `context` changes."""
+"""The networks we compare. They share the same CNN; only `context` changes."""
 import math
 
 import torch
 from torch import nn
 
-from .data import N_BINS, N_CLASSES, N_STRINGS
+from .data import N_BINS, N_CLASSES, N_STRINGS, OPEN_STRINGS
 
 
 class PositionalEncoding(nn.Module):
@@ -28,6 +28,9 @@ class TabNet(nn.Module):
 
     context="none":        CNN + dense layer. Sees about 0.16 s around each frame.
     context="transformer": the same, then 2 Transformer layers. Sees the whole window.
+    context="alone":       exactly as many parameters as "transformer", but every frame may
+                           only look at itself. If "transformer" is better than this one,
+                           the gain comes from the context and not from the bigger network.
     """
 
     def __init__(self, context="none", size=128, dropout=0.2, plucks=False):
@@ -40,7 +43,7 @@ class TabNet(nn.Module):
         )
         self.dense = nn.Sequential(nn.Linear(64 * (N_BINS // 8), size), nn.ReLU(),
                                    nn.Dropout(dropout))
-        if context == "transformer":
+        if context in ("transformer", "alone"):
             layer = nn.TransformerEncoderLayer(size, nhead=4, dim_feedforward=256,
                                                dropout=dropout, batch_first=True)
             self.sequence = nn.Sequential(PositionalEncoding(size),
@@ -56,18 +59,43 @@ class TabNet(nn.Module):
     def forward(self, x):
         h = self.cnn(x[:, None])                   # (batch, 64, frames, 18)
         h = h.permute(0, 2, 1, 3).flatten(2)       # (batch, frames, 64 * 18)
-        h = self.sequence(self.dense(h))
+        h = self.dense(h)
+        if self.context == "alone":
+            position, transformer = self.sequence
+            others = ~torch.eye(h.shape[1], dtype=torch.bool, device=h.device)     # True = may not look
+            h = transformer(position(h), mask=others)
+        else:
+            h = self.sequence(h)
         frets = self.head(h).unflatten(-1, (N_STRINGS, N_CLASSES))
         return frets if self.pluck_head is None else (frets, self.pluck_head(h))
 
 
+def one_string_per_pitch(chances):
+    """Choose the frets, without writing one pitch on two strings at the same moment.
+
+    The six strings answer separately, so when the network hesitates between two places
+    for a note it can write both. We keep the one it is most sure about.
+    chances: (frames, 6 strings, 21 classes)
+    """
+    best, frets = chances.max(-1)
+    pitch = torch.as_tensor(OPEN_STRINGS, device=frets.device) + frets - 1
+    for a in range(N_STRINGS):
+        for b in range(a + 1, N_STRINGS):
+            double = (frets[:, a] > 0) & (frets[:, b] > 0) & (pitch[:, a] == pitch[:, b])
+            a_wins = best[:, a] >= best[:, b]
+            frets[double & a_wins, b] = 0
+            frets[double & ~a_wins, a] = 0
+    return frets
+
+
 @torch.no_grad()
-def predict_all(model, x, window=200):
+def predict_all(model, x, window=200, no_doubles=False):
     """Predict a full clip, window by window.
 
     Returns the fret classes (frames, 6) and the pluck probabilities (frames, 6),
     or None instead of the plucks if the model didn't learn them.
     `model` can also be a list of models: their probabilities are averaged.
+    `no_doubles` applies one_string_per_pitch.
     """
     models = model if isinstance(model, list) else [model]
     for m in models:
@@ -87,7 +115,8 @@ def predict_all(model, x, window=200):
         keep = slice(start - a, end - a)
         outputs = [m(x[None, a:b]) for m in models]
         scores = [o[0] if isinstance(o, tuple) else o for o in outputs]
-        frets[start:end] = sum(s[0].softmax(-1) for s in scores).argmax(-1).cpu()[keep]
+        chances = sum(s[0].softmax(-1) for s in scores)
+        frets[start:end] = (one_string_per_pitch(chances) if no_doubles else chances.argmax(-1)).cpu()[keep]
         if has_plucks:
             plucks[start:end] = (sum(o[1][0].sigmoid() for o in outputs) / len(models)).cpu()[keep]
     return frets.numpy(), plucks.numpy() if has_plucks else None
