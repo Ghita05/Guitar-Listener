@@ -31,12 +31,12 @@ def run_basic_pitch(audio):
     return np.concatenate(frames)[:n], np.concatenate(onsets)[:n]
 
 
-def hear_notes(audio, capo=0):
+def hear_notes(audio, strings=OPEN_STRINGS):
     """Returns (start, end, MIDI note, loudness 0..1)."""
     tuning = librosa.estimate_tuning(y=audio, sr=SR)
     speed = 2 ** (-tuning / 12)                     # play it a little faster or slower to reach concert pitch
     tuned = np.interp(np.arange(0, len(audio) - 1, speed), np.arange(len(audio)), audio)
-    notes = [(a * speed, b * speed, midi, v) for a, b, midi, v in find_notes(tuned, capo)]
+    notes = [(a * speed, b * speed, midi, v) for a, b, midi, v in find_notes(tuned, strings)]
     notes = join_repeats(notes, loudness(audio))
     return [n for n in notes if n[2] >= 52 or on_a_fret(audio, n[0], n[2] + tuning)]
 
@@ -48,7 +48,7 @@ def join_repeats(notes, loud):
         band, k, ringing = one_pitch(loud, midi), int(start / STEP), last.get(midi)
         if ringing is not None and start - ringing[1] < 0.15:
             before, after = band[max(0, k - 16) : max(1, k - 4)], band[k + 4 : k + 28]
-            if len(after) == 0 or after.mean() - before.mean() < 3:
+            if len(after) == 0 or after.mean() - before.mean() < 1:
                 ringing[1] = max(ringing[1], end)
                 continue
         last[midi] = [start, end, midi, volume]
@@ -71,9 +71,9 @@ def on_a_fret(audio, start, midi):
     return bool(abs(12 * np.log2(top / pitch)) <= 0.3 and width <= 12)
 
 
-def find_notes(audio, capo=0):
+def find_notes(audio, strings=OPEN_STRINGS):
     frames, onsets = run_basic_pitch(audio)
-    low, high = OPEN_STRINGS[0] + capo - LOWEST, OPEN_STRINGS[-1] + N_CLASSES - 1 - LOWEST
+    low, high = min(strings) - LOWEST, OPEN_STRINGS[-1] + N_CLASSES - 1 - LOWEST
     for x in (frames, onsets):
         x[:, :low] = x[:, high:] = 0
     # a sudden rise in loudness also counts as a pluck
@@ -99,12 +99,21 @@ def find_notes(audio, capo=0):
     return sorted(notes)
 
 
-def choose_strings(notes, chances, capo=0):
+def choose_strings(notes, chances, strings=OPEN_STRINGS, hand=None):
     """Give each note a string and fret; `chances` (frames, 6, 21) comes from our network.
 
     Searches for the best path through the whole recording: likely strings, reachable chords
-    and a hand that moves little.
+    and a hand that moves little. If we know the fret the hand sits at, that counts more than the network,
+    which is often wrong about the string on recordings that don't sound like GuitarSet.
     """
+    def off_hand(fret):
+        if hand is None:
+            return 0
+        if fret == 0:
+            return hand > 4
+        return max(0, hand - fret, fret - hand - 3)
+
+    trust = 1 if hand is None else 0.25
     chords = []
     for note in notes:
         if chords and note[0] - chords[-1][0][0] <= 0.05:
@@ -118,13 +127,14 @@ def choose_strings(notes, chances, capo=0):
         for start, end, midi, _ in sorted(chord, key=lambda n: -n[3]):
             a = min(int(start / FRAME_SEC), len(chances) - 1)
             heard = chances[a : a + min(12, max(3, int((end - start) / FRAME_SEC)))].mean(0)
-            places = [(s, int(midi - OPEN_STRINGS[s] - capo)) for s in range(N_STRINGS)]
+            places = [(s, int(midi - strings[s])) for s in range(N_STRINGS)]
             places = [(s, f) for s, f in places if 0 <= f < N_CLASSES - 1]
             total = sum(heard[s, f + 1] + 0.02 for s, f in places)
             longer = []
             for grip, score in grips:
                 free = [(s, f) for s, f in places if s not in [g[0] for g in grip if g]]
-                longer += [(grip + ((s, f, start, end),), score + np.log((heard[s, f + 1] + 0.02) / total))
+                longer += [(grip + ((s, f, start, end),), score + trust * np.log((heard[s, f + 1] + 0.02) / total)
+                            - 0.25 * off_hand(f))
                            for s, f in free]
                 if not free:
                     longer.append((grip + (None,), score - 3))
@@ -134,14 +144,14 @@ def choose_strings(notes, chances, capo=0):
             fretted = [g[1] for g in grip if g and g[1] > 0]
             if fretted:
                 score -= 0.4 * max(0, max(fretted) - min(fretted) - 3) ** 2
-            for hand, (before, choices) in paths.items():
-                position, moved = hand, 0
-                if fretted and hand is None:
+            for at, (before, choices) in paths.items():
+                position, moved = at, 0
+                if fretted and at is None:
                     position = min(fretted)
-                elif fretted and min(fretted) < hand:
-                    position, moved = min(fretted), hand - min(fretted)
-                elif fretted and max(fretted) > hand + 3:
-                    position, moved = max(fretted) - 3, max(fretted) - 3 - hand
+                elif fretted and min(fretted) < at:
+                    position, moved = min(fretted), at - min(fretted)
+                elif fretted and max(fretted) > at + 3:
+                    position, moved = max(fretted) - 3, max(fretted) - 3 - at
                 value = before + score - 0.15 * moved
                 if position not in best or value > best[position][0]:
                     best[position] = (value, choices + (grip,))

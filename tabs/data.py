@@ -6,6 +6,7 @@ from pathlib import Path
 
 import librosa
 import numpy as np
+from scipy.signal import butter, sosfiltfilt
 
 SR = 22050
 HOP = 512
@@ -13,6 +14,15 @@ FRAME_SEC = HOP / SR
 N_BINS = 144
 OPEN_STRINGS = np.array([40, 45, 50, 55, 59, 64])   # low E first
 N_STRINGS = 6
+TUNINGS = {                                         # semitones from standard, low E first
+    "Standard": (0, 0, 0, 0, 0, 0),
+    "Drop D": (-2, 0, 0, 0, 0, 0),
+    "Half step down": (-1, -1, -1, -1, -1, -1),
+    "DADGAD": (-2, 0, 0, 0, -2, -2),
+    "Open G": (-2, -2, 0, 0, 0, -2),
+    "Open D": (-2, 0, 0, -1, -2, -2),
+    "High E to D": (0, 0, 0, 0, 0, -2),
+}
 N_CLASSES = 21          # 0 = silent, 1 = open string, 2 = fret 1, ...
 
 
@@ -27,9 +37,21 @@ def load_audio(path):
         return librosa.load(wav, sr=SR, mono=True)[0]
 
 
+def loudness_db(audio):
+    """Mean level of the louder half of the recording."""
+    power = librosa.feature.rms(y=audio)[0] ** 2
+    return float(10 * np.log10(power[power >= np.median(power)].mean() + 1e-12))
+
+
+def clean_audio(audio, level=-18):
+    """Remove the rumble below the lowest string and bring every recording to the same level."""
+    audio = sosfiltfilt(butter(4, 70, "highpass", fs=SR, output="sos"), audio)
+    return (audio * 10 ** ((level - loudness_db(audio)) / 20)).astype(np.float32)
+
+
 def has_guitar(audio, limit=0.5):
     """False for silence and noise. Flatness is near 1 when every pitch is equally loud."""
-    if len(audio) < SR // 4 or np.abs(audio).max() < 1e-3:
+    if len(audio) < SR // 4 or np.abs(audio).max() < 1e-4:
         return False
     cqt = np.abs(librosa.cqt(audio, sr=SR, hop_length=HOP, n_bins=N_BINS, tuning=0.0,
                              bins_per_octave=24, fmin=librosa.note_to_hz("C2"))) + 1e-6
@@ -49,6 +71,22 @@ def remove_capo(features, capo):
     shifted = np.zeros_like(features)
     shifted[:, : N_BINS - 2 * capo] = features[:, 2 * capo :]
     return shifted
+
+
+def string_names(tuning):
+    """Low string first; the thinnest is written in lower case, as in most tabs."""
+    names = librosa.midi_to_note(OPEN_STRINGS + TUNINGS[tuning], octave=False, unicode=False, key="F:maj")
+    return [*map(str, names[:-1]), names[-1].lower()]
+
+
+def retune(chances, tuning):
+    """The network learned standard tuning: on a string tuned 2 lower, fret 5 sounds like its fret 3."""
+    retuned = chances.copy()
+    for string, lower in enumerate(-np.array(TUNINGS[tuning])):
+        if lower:
+            retuned[:, string, 1 + lower :] = chances[:, string, 1:-lower]
+            retuned[:, string, 1 : 1 + lower] = chances[:, string, 1:2]
+    return retuned
 
 
 def read_labels(jams_path, n_frames):

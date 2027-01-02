@@ -7,7 +7,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 
-from tabs.data import OPEN_STRINGS, SR, load_audio
+from tabs.data import OPEN_STRINGS, SR, TUNINGS, load_audio
 
 STEP = 128 / SR
 SKIP = 0.3
@@ -26,9 +26,6 @@ def read_tab(text):
         if line:
             block.append((line[1] or "", line[2]))
         if len(block) == 6:
-            names = "".join(name for name, _ in block)
-            if names and names.upper() != "EBGDAE":
-                raise ValueError(f"This tab is tuned {names[::-1]}. Only standard tuning (EADGBe) works.")
             found = []
             for row, (_, body) in enumerate(block):
                 for n in re.finditer(r"\d+", body):
@@ -84,7 +81,7 @@ def ring_until(start, band):
     return start + max(0.15, float(length))
 
 
-def match(text, audio, capo=0):
+def match(text, audio, strings=OPEN_STRINGS):
     """Returns (notes, dropped). Notes are (start, end, string, fret)."""
     moments = read_tab(text)
     loud = loudness(audio)
@@ -93,7 +90,7 @@ def match(text, audio, capo=0):
         raise ValueError("No plucked notes could be heard in this clip.")
 
     def pitch_loudness(string, fret):
-        return one_pitch(loud, OPEN_STRINGS[string] + capo + fret)
+        return one_pitch(loud, strings[string] + fret)
 
     def hear(string, fret, k):
         """(loudness just after the pluck, how much louder than just before) in dB"""
@@ -151,10 +148,10 @@ def match(text, audio, capo=0):
     return [tuple(n) for n in notes], dropped
 
 
-def hold_notes(notes, audio, capo=0, sure=()):
+def hold_notes(notes, audio, strings=OPEN_STRINGS, sure=()):
     loud, held = loudness(audio), []
     for start, end, string, fret in sorted(notes):
-        band = one_pitch(loud, OPEN_STRINGS[string] + capo + fret)
+        band = one_pitch(loud, strings[string] + fret)
         same = [n for n in held if n[2] == string]
         if same and same[-1][3] == fret and (start, string) not in sure and start < ring_until(same[-1][0], band):
             k = int(start / STEP)
@@ -165,7 +162,7 @@ def hold_notes(notes, audio, capo=0, sure=()):
         held.append([start, end, string, fret])
     for n in held:
         later = [m[0] for m in held if m[2] == n[2] and m[0] > n[0]]
-        n[1] = min([max(n[1], ring_until(n[0], one_pitch(loud, OPEN_STRINGS[n[2]] + capo + n[3])))]
+        n[1] = min([max(n[1], ring_until(n[0], one_pitch(loud, strings[n[2]] + n[3])))]
                    + [max(n[0] + 0.03, t - 0.02) for t in later])
     return [tuple(n) for n in held]
 
@@ -175,15 +172,16 @@ if __name__ == "__main__":
     parser.add_argument("clip", type=Path)
     parser.add_argument("tab", type=Path, help="text file with the tab")
     parser.add_argument("--capo", type=int, default=0)
+    parser.add_argument("--tuning", choices=TUNINGS, default="Standard")
     parser.add_argument("--out", type=Path, default=Path("labels"))
     args = parser.parse_args()
     try:
-        notes, dropped = match(args.tab.read_text(), load_audio(args.clip), args.capo)
+        notes, dropped = match(args.tab.read_text(), load_audio(args.clip), OPEN_STRINGS + TUNINGS[args.tuning] + args.capo)
     except ValueError as problem:
         raise SystemExit(problem)
     if len(notes) < 3:
         raise SystemExit("This tab doesn't match the recording. Is it the same song and capo?")
-    label = {"capo": args.capo, "checked_from": max(0, round(notes[0][0] - 0.1, 3)),
+    label = {"capo": args.capo, "tuning": args.tuning, "checked_from": max(0, round(notes[0][0] - 0.1, 3)),
              "checked_until": round(notes[-1][0] + 0.3, 3),
              "notes": [{"start": round(a, 3), "end": round(b, 3), "string": s, "fret": f} for a, b, s, f in notes]}
     args.out.mkdir(exist_ok=True)

@@ -62,8 +62,6 @@ def test_matching_a_tab_to_the_recording():
     assert len(first) == 2 and all(n[0] > 0.8 for n in first)
     with pytest.raises(ValueError, match="No tab"):
         match("hello", audio)
-    with pytest.raises(ValueError, match="tuning"):
-        match(TAB.replace("e|", "d|"), audio)
 
 
 def test_notes_are_held_as_long_as_they_ring():
@@ -133,3 +131,35 @@ def test_ringing_notes_repeats_and_thumps():
     assert len(join_repeats(twice, loudness(again.astype(np.float32)))) == 2
     thump = np.sin(2 * np.pi * 107 * t) * np.exp(-25 * t)
     assert on_a_fret(tone, 0, 45) and not on_a_fret(thump, 0, 45)
+
+
+def test_volume_does_not_matter():
+    import numpy as np
+
+    from tabs.data import SR, clean_audio, loudness_db
+    t = np.arange(3 * SR) / SR
+    note = np.sin(2 * np.pi * 220 * t).astype(np.float32)
+    rumble = np.sin(2 * np.pi * 30 * t).astype(np.float32)
+    loud, quiet = clean_audio(note), clean_audio(note * 0.001)
+    assert np.allclose(loud, quiet, atol=1e-3) and abs(loudness_db(loud) + 18) < 0.5
+    assert np.abs(clean_audio(note + rumble) - loud)[SR:-SR].max() < 0.02
+
+
+def test_videos_are_converted_for_the_browser():
+    with open("demo_clips/fragile.mp4", "rb") as f:
+        answer = client.post("/convert", data={"clip": (f, "clip.mov")})
+    assert answer.status_code == 200 and answer.data[4:8] == b"ftyp"
+    broken = client.post("/convert", data={"clip": (io.BytesIO(b"nope"), "clip.mov")})
+    assert broken.status_code == 400
+
+
+def test_tuning_and_hand_change_the_tab_but_not_the_sound():
+    url = "/demos/fragile.mp4/listen"
+    plain = client.post(url, data={"capo": 0, "tuning": "Standard"}).json
+    high = client.post(url, data={"capo": 0, "tuning": "Drop D", "hand": 7}).json
+    assert high["strings"] == ["D", "A", "D", "G", "B", "e"] and high["tab"].splitlines()[6].startswith("D|")
+    assert {n["midi"] for n in plain["notes"]} == {n["midi"] for n in high["notes"]}
+    fretted = lambda answer: [n["fret"] for n in answer["notes"] if n["fret"]]
+    assert sorted(fretted(high))[len(fretted(high)) // 2] >= 7
+    for wrong in ({"capo": 13}, {"capo": 0, "tuning": "Banjo"}, {"capo": 0, "hand": 40}):
+        assert client.post(url, data=wrong).status_code == 400

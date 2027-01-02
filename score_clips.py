@@ -33,6 +33,7 @@ if __name__ == "__main__":
     parser.add_argument("--labels", default="labels")
     parser.add_argument("--clips", default="demo_clips")
     parser.add_argument("--alone", action="store_true", help="our network only, without the pretrained one")
+    parser.add_argument("--hand", action="store_true", help="tell the app where the hand sits")
     args = parser.parse_args()
     files = sorted(Path(args.labels).glob("*.json"))
     if not files:
@@ -44,7 +45,8 @@ if __name__ == "__main__":
         start = label.get("checked_from", 0)
         real = [(n["start"], n["end"], n["string"], n["fret"]) for n in label["notes"]
                 if start <= n["start"] < label["checked_until"]]
-        predicted = [n for n in write_notes(Path(args.clips) / f"{file.stem}.mp4", models, label["capo"], not args.alone)
+        predicted = [n for n in write_notes(Path(args.clips) / f"{file.stem}.mp4", models, label["capo"], label.get("tuning", "Standard"),
+                                                   label.get("hand") if args.hand else None, not args.alone)
                      if start <= n[0] < label["checked_until"]]
         s = score(predicted, real)
         all_scores.append(s)

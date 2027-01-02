@@ -1,6 +1,4 @@
 // Karplus-Strong: a burst of noise runs around a loop and fades like a plucked string
-const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];
-
 function pluckedString(midi, sampleRate, seconds = 10) {
   const pitch = 440 * 2 ** ((midi - 69) / 12);
   const period = sampleRate / pitch;
@@ -41,15 +39,24 @@ class Guitar {
   constructor() {
     this.buffers = new Map();
     this.ringing = new Map();
+    this.gains = [1, 1];
   }
 
-  start() {
+  level(recording, guitar) {
+    this.gains = [recording, guitar].map((db) => 10 ** (Math.max(-20, Math.min(30, db || 0)) / 20));
+    if (this.audio) [this.recording, this.input].forEach((node, i) => { node.gain.value = this.gains[i]; });
+  }
+
+  start(video) {
     if (!this.audio) {
       this.audio = new AudioContext();
       const body = [[105, 5], [210, 4]].map(([frequency, gain]) =>
         new BiquadFilterNode(this.audio, { type: "peaking", frequency, gain, Q: 1.2 }));
-      const limit = new DynamicsCompressorNode(this.audio, { threshold: -10, ratio: 8 });
-      this.input = body[0];
+      const limit = new DynamicsCompressorNode(this.audio, { threshold: -8, ratio: 12, attack: 0.002 });
+      this.input = new GainNode(this.audio, { gain: this.gains[1] });
+      this.recording = new GainNode(this.audio, { gain: this.gains[0] });
+      this.audio.createMediaElementSource(video).connect(this.recording).connect(limit);
+      this.input.connect(body[0]);
       body[0].connect(body[1]).connect(limit).connect(this.audio.destination);
     }
     return this.audio.resume();

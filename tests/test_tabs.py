@@ -14,6 +14,7 @@ from tabs.data import (
     move_up_the_neck,
     read_labels,
     remove_capo,
+    retune,
     split_by_player,
 )
 from tabs.metrics import count, summarise
@@ -146,3 +147,10 @@ def test_silence_and_noise_are_not_a_guitar():
     assert not has_guitar(np.zeros(3 * SR, dtype=np.float32))
     assert not has_guitar(noise)
     assert has_guitar(note + 0.01 * noise)
+
+
+def test_a_lower_string_moves_its_frets():
+    chances = np.zeros((1, 6, 21))
+    chances[0, 0, 4] = chances[0, 3, 4] = 1                 # fret 3 in standard tuning
+    dropped = retune(chances, "Drop D")
+    assert dropped[0, 0].argmax() == 6 and dropped[0, 3].argmax() == 4

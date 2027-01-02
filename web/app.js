@@ -3,14 +3,27 @@ const video = $("video");
 const guitar = new Guitar();
 const PLAY = "M7 4l13 8-13 8z", PAUSE = "M6 4h4v16H6zM14 4h4v16h-4z";
 
-let notes = [], capo = 0, tabText = "";
+let notes = [], strings = [..."EADGBe"], tabText = "";
+let clip = null;
 let next = 0;
+let upload = null;
+const VOLUME = -18;
 let request = 0;
 
 for (let i = 0; i <= 12; i++) $("capo").add(new Option(i ? `Fret ${i}` : "None", i));
+$("hand").add(new Option("Not sure", ""));
+for (let i = 1; i <= 15; i++) $("hand").add(new Option(`Fret ${i}`, i));
+fetch("/tunings").then((r) => r.json()).then((all) => all.forEach((name) => $("tuning").add(new Option(name, name))));
 
-async function openClip(source, title, url, form) {
-  const mine = ++request;
+document.querySelector(".settings").onchange = async () => {
+  $("result").classList.add("rewriting");
+  await listen({ capo: $("capo").value, tuning: $("tuning").value, hand: $("hand").value });
+  $("result").classList.remove("rewriting");
+};
+
+async function openClip(source, title, url, file = null) {
+  clip = { url, file };
+  upload = file;
   notes = [];
   $("problem").textContent = "";
   $("start").hidden = true;
@@ -18,24 +31,40 @@ async function openClip(source, title, url, form) {
   $("result").classList.add("waiting");
   $("title").textContent = title;
   $("title").focus();
-  $("status").textContent = "Listening…";
   setVoice("recording");
   video.src = source;
+  if (await listen()) {
+    $("result").classList.remove("waiting");
+    $("play").focus({ focusVisible: false });
+  }
+}
+
+async function listen(settings = {}) {
+  const mine = ++request, form = new FormData();
+  if (clip.file) form.append("clip", clip.file);
+  for (const [name, value] of Object.entries(settings)) if (value !== "") form.append(name, value);
+  $("status").textContent = "Listening…";
   try {
-    const response = await fetch(url, { method: "POST", body: form })
+    const response = await fetch(clip.url, { method: "POST", body: form })
       .catch(() => { throw new Error("The app isn't running. Start it again with python app.py."); });
     const answer = await response.json().catch(() => ({ error: "Something went wrong. The terminal shows the details." }));
     if (!response.ok) throw new Error(answer.error);
-    if (mine !== request) return;
-    ({ notes, capo, tab: tabText } = answer);
-    if (!notes.length) throw new Error("No guitar could be heard. Try a louder recording with only guitar.");
-    $("status").textContent = `${notes.length} ${notes.length === 1 ? "note" : "notes"} heard${capo ? `, capo on fret ${capo}` : ""}`;
-    $("result").classList.remove("waiting");
-    $("play").focus({ focusVisible: false });
+    if (mine !== request) return false;
+    if (!answer.notes.length) throw new Error("No guitar could be heard. Try a louder recording with only guitar.");
+    ({ notes, strings, tab: tabText } = answer);
+    guitar.level(VOLUME - answer.level, VOLUME - guitarLevel());
+    $("capo").value = answer.capo;
+    $("tuning").value = answer.tuning;
+    $("hand").value = answer.hand ?? "";
+    $("status").textContent = `${notes.length} ${notes.length === 1 ? "note" : "notes"} heard`;
+    resync();
+    return true;
   } catch (error) {
-    if (mine !== request) return;
-    goBack();
-    $("problem").textContent = error.message;
+    if (mine === request) {
+      goBack();
+      $("problem").textContent = error.message;
+    }
+    return false;
   }
 }
 
@@ -48,11 +77,37 @@ function goBack() {
   $("start").hidden = false;
 }
 
-function openFile(file) {
-  const form = new FormData();
+// phones record formats that some browsers can't show: ask the app for an MP4
+async function convert() {
+  const file = upload, mine = clip, form = new FormData();
+  upload = null;
   form.append("clip", file);
-  form.append("capo", $("capo").value);
-  openClip(URL.createObjectURL(file), file.name.replace(/\.\w+$/, ""), "/listen", form);
+  const response = await fetch("/convert", { method: "POST", body: form }).catch(() => null);
+  if (mine !== clip || $("result").hidden) return;
+  if (response?.ok) {
+    const at = video.currentTime, playing = !video.paused;
+    URL.revokeObjectURL(video.src);
+    video.src = URL.createObjectURL(await response.blob());
+    video.currentTime = at;
+    if (playing) video.play();
+  } else if (video.error) {
+    goBack();
+    $("problem").textContent = "This file can't be played. Try an MP4, MOV, MP3 or WAV.";
+  }
+}
+
+// how loud the synthesised guitar will be, in dB: every ringing note adds its fading energy
+function guitarLevel() {
+  const power = [];
+  for (let t = 0; t < (notes.at(-1)?.end ?? 0); t += 0.05) {
+    power.push(notes.reduce((sum, n) => sum + (t >= n.start && t < n.end ? 0.0256 * Math.exp(-1.5 * (t - n.start)) : 0), 0));
+  }
+  const loud = power.sort((a, b) => b - a).slice(0, Math.ceil(power.length / 2));
+  return 10 * Math.log10(loud.reduce((a, b) => a + b, 0) / loud.length + 1e-6);
+}
+
+function openFile(file) {
+  openClip(URL.createObjectURL(file), file.name.replace(/\.\w+$/, ""), "/listen", file);
 }
 
 function addDemo(demo) {
@@ -102,13 +157,13 @@ setInterval(() => {
   while (next < notes.length && notes[next].start < video.currentTime + 0.12) {
     const n = notes[next++];
     const when = guitar.audio.currentTime + Math.max(0, n.start - video.currentTime) + brush(n);
-    guitar.pluck(n.string, OPEN_STRINGS[n.string] + capo + n.fret, when, n.end - n.start);
+    guitar.pluck(n.string, n.midi, when, n.end - n.start);
   }
 }, 25);
 
 $("play").onclick = async () => {
   if (!video.paused) return video.pause();
-  await guitar.start();
+  await guitar.start(video);
   if (video.ended) video.currentTime = 0;
   resync();
   video.play();
@@ -124,12 +179,15 @@ video.onpause = () => { showPlaying(); if (guitar.audio) guitar.silence(); };
 video.onseeked = resync;
 video.onloadedmetadata = () => {
   $("seek").max = video.duration;
+  showPlaying();
   document.querySelector(".screen").hidden = !video.videoWidth;
+  if (upload && !video.videoWidth && /^video|\.(mov|mp4|mkv|avi|m4v|3gp)$/i.test(upload.type || upload.name)) convert();
 };
 video.onerror = () => {
   if (!video.getAttribute("src")) return;
+  if (upload) return convert();
   goBack();
-  $("problem").textContent = "This browser can't play that file. Try an MP4 or MP3.";
+  $("problem").textContent = "This file can't be played. Try an MP4, MOV, MP3 or WAV.";
 };
 $("seek").oninput = () => { video.currentTime = $("seek").value; };
 $("voice").onchange = resync;
@@ -146,7 +204,16 @@ document.addEventListener("keydown", (e) => {
   $("play").click();
 });
 
-const INK = "#1d1a22", SOFT = "#67626f", LINE = "#dcd9e0", PLUSH = "#8a1c4a";
+const INK = "#1f446f", SOFT = "#4d6d90", LINE = "#b3d0ec", BLUE = "#2a5b94", PALE = "#edf5fd";
+
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+// while the app is listening, a soft wave runs along the strings
+function ripple(x, string, w) {
+  if (still.matches || !$("result").classList.contains("waiting")) return 0;
+  const middle = (((performance.now() / 2600 + string * 0.04) % 1) * (w + 400)) - 200;
+  return 12 * Math.exp(-(((x - middle) / 90) ** 2)) * Math.cos((x - middle) / 24);
+}
 
 function drawTab(t) {
   const el = $("tab"), ratio = devicePixelRatio || 1, w = el.clientWidth, h = el.clientHeight;
@@ -160,17 +227,19 @@ function drawTab(t) {
   g.textAlign = "center";
   g.textBaseline = "middle";
 
-  const gap = Math.min(64, (h - 50) / 5), top = (h - 5 * gap) / 2, left = 36, head = left + (w - left) * 0.25;
+  const gap = Math.min(64, (h - 76) / 5), top = (h - 5 * gap) / 2, left = 56, head = left + (w - left) * 0.25;
   const speed = Math.min(200, w * 0.28), y = (string) => top + (5 - string) * gap;
   for (let s = 0; s < 6; s++) {
-    g.fillStyle = LINE;
-    g.fillRect(left, y(s) - 0.5, w - left, 1);
+    g.strokeStyle = LINE;
+    g.beginPath();
+    for (let x = left; x <= w + 4; x += 4) g.lineTo(x, y(s) + ripple(x, s, w));
+    g.stroke();
     g.fillStyle = SOFT;
-    g.font = '400 18px "Cabin", sans-serif';
-    g.fillText("EADGBe"[s], 12, y(s));
+    g.font = '400 18px "Bricolage Grotesque", sans-serif';
+    g.fillText(strings[s], 32, y(s));
   }
-  g.fillStyle = PLUSH;
-  g.fillRect(head - 1, top - 20, 2, 5 * gap + 40);
+  g.fillStyle = BLUE;
+  g.fillRect(head - 1, top - 24, 2, 5 * gap + 48);
 
   g.save();
   g.beginPath();
@@ -180,14 +249,14 @@ function drawTab(t) {
     const x = head + (n.start - t) * speed, end = head + (n.end - t) * speed;
     if (end < left || x > w + 20) continue;
     const now = t >= n.start && t < n.end;
-    g.fillStyle = now ? PLUSH : LINE;
+    g.fillStyle = now ? BLUE : LINE;
     g.fillRect(x, y(n.string) - 2, Math.max(4, end - x), 4);
     g.beginPath();
     g.arc(x, y(n.string), 17, 0, 7);
-    g.fillStyle = now ? PLUSH : "#fff";
+    g.fillStyle = now ? BLUE : PALE;
     g.fill();
     g.fillStyle = now ? "#fff" : INK;
-    g.font = '700 25px "Cabin", sans-serif';
+    g.font = '600 25px "Bricolage Grotesque", sans-serif';
     g.fillText(n.fret, x, y(n.string) + 1);
   }
   g.restore();

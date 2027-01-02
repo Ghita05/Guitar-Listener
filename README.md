@@ -13,7 +13,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Then open http://127.0.0.1:5000. Choose a recording or an example, press play, and switch between the recording and what the model heard. Nothing leaves your computer.
+Then open http://127.0.0.1:5000. Choose a video, an audio file or an example, press play, and switch between the recording and what the model heard. If the notes sound right but the tab is in the wrong place, choose the **tuning**, the **capo** and the fret your **hand** sits near: the tab is written again. Nothing leaves your computer.
 
 Without the page: `python predict.py clip.mp4 --model models/augmented/*.pt --capo 0`
 
@@ -30,12 +30,12 @@ recording -> Basic Pitch (pretrained)     -> which notes, and when -+
 recording -> CNN + Transformer (trained)  -> which string is likely -+-> best path -> tab
 ```
 
-1. [Basic Pitch](https://github.com/spotify/basic-pitch), a small pretrained network from Spotify, finds the notes. It has heard many instruments and recordings, so it copes better with a phone than a network trained only on GuitarSet. Around it, the app corrects the tuning, joins repeats of a string that is only still ringing, and drops the thump of the guitar's body.
+1. [Basic Pitch](https://github.com/spotify/basic-pitch), a small pretrained network from Spotify, finds the notes. It has heard many instruments and recordings, so it copes better with a phone than a network trained only on GuitarSet. Around it, the app brings every recording to the same volume, cuts the rumble below 70 Hz, corrects the tuning, joins repeats of a string that is only still ringing, and drops the thump of the guitar's body.
 2. For our own network, the sound becomes a spectrogram (CQT): 144 pitches, two per semitone, every 23 ms. A capo shifts it down.
 3. The CNN recognises patterns in about 0.16 s of sound.
 4. The Transformer compares each moment with the 4.6 s around it.
 5. For each string, the network gives a chance to silent, open and frets 1 to 19. Six trained networks vote.
-6. Dynamic programming places every note on the neck: likely strings, reachable chords, and a hand that moves little.
+6. Dynamic programming places every note on the neck: likely strings, reachable chords, and a hand that moves little. If you give the fret where the hand sits, that counts more than the network.
 7. Each note is held for as long as its pitch rings in the recording.
 8. The page plays the notes with a synthesised string (Karplus-Strong).
 
@@ -62,7 +62,8 @@ The Transformer version has twice as many parameters as the CNN. The control has
 | | `note_f1` | `tab_f1` |
 |---|---|---|
 | Our network alone | 0.549 | 0.414 |
-| **Basic Pitch for the notes, our network for the strings (used by the app)** | **0.726** | **0.414** |
+| **Basic Pitch for the notes, our network for the strings (used by the app)** | **0.745** | **0.408** |
+| The same, and we tell it where the hand sits on the neck | **0.745** | **0.591** |
 
 The notes improve a lot, the strings not on average: a note in the wrong place on the neck still sounds right. Basic Pitch was itself trained on part of GuitarSet, so it is only compared on my clips.
 
@@ -83,8 +84,8 @@ All scores and charts are in [`training.ipynb`](training.ipynb).
 ## Limits
 
 - Phone recordings are much harder than studio sound.
-- It was trained on acoustic guitar in standard tuning. Voices and other instruments confuse it.
-- The string is often a guess: the right note can be written in another place on the neck.
+- It was trained on acoustic guitar in standard tuning. Other tunings are converted, but you have to choose them. Voices and other instruments confuse it.
+- The string is often a guess: without the hand position, the right note can be written in another place on the neck.
 - In strummed chords, some of the inner strings are missed.
 - The six guitarists of GuitarSet play the same 30 pieces: the test player is new, the music isn't.
 
@@ -115,7 +116,7 @@ python train.py --context transformer --test-player 0
 
 `--context` is `none` (CNN), `alone` (control) or `transformer`. Add `--augment`, `--plucks` or `--move` for the other versions.
 
-To add a correct tab for a clip: `python match_tab.py demo_clips/clip.mp4 tab.txt --capo 0`. It finds each written note in the recording without using the network, so the comparison is fair.
+To add a correct tab for a clip: `python match_tab.py demo_clips/clip.mp4 tab.txt --capo 0 --tuning "Standard"`. It finds each written note in the recording without using the network, so the comparison is fair.
 
 Tests: `python -m pytest`
 
@@ -134,4 +135,4 @@ Tests: `python -m pytest`
 
 ## Credits
 
-Basic Pitch: Bittner et al., ICASSP 2022, Apache 2.0 (`models/basic_pitch/LICENSE`). Data: GuitarSet (Xi et al., ISMIR 2018), CC BY 4.0. The idea of one answer per string from a CNN comes from TabCNN (Wiggins & Kim, ISMIR 2019); the code here is new. Font: Cabin (`web/FONT_LICENSE`).
+Basic Pitch: Bittner et al., ICASSP 2022, Apache 2.0 (`models/basic_pitch/LICENSE`). Data: GuitarSet (Xi et al., ISMIR 2018), CC BY 4.0. The idea of one answer per string from a CNN comes from TabCNN (Wiggins & Kim, ISMIR 2019); the code here is new. Font: Bricolage Grotesque (`web/FONT_LICENSE`).

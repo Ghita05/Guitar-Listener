@@ -1,7 +1,7 @@
-file,song,guitar,capo
-fragile.mp4,Fragile,acoustic,0
-wish_you_were_here.mp4,Wish You Were Here,acoustic,0
-silver_sable.mp4,Silver Sable,acoustic,0
-sparks.mp4,Sparks,acoustic,6
-there_is_a_light.mp4,There Is a Light That Never Goes Out,acoustic,4
-sailing.mp4,Sailing,electric,0
+file,song,guitar,capo,tuning,hand
+fragile.mp4,Fragile,acoustic,0,Standard,7
+wish_you_were_here.mp4,Wish You Were Here,acoustic,0,Standard,1
+silver_sable.mp4,Silver Sable,acoustic,0,Standard,1
+sparks.mp4,Sparks,acoustic,6,High E to D,
+there_is_a_light.mp4,There Is a Light That Never Goes Out,acoustic,4,Standard,
+sailing.mp4,Sailing,electric,0,Standard,
